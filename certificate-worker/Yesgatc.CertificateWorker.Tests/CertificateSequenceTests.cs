@@ -28,7 +28,7 @@ public sealed class CertificateSequenceTests
         Assert.Equal("certificateSequence", clauses[^1].Field);
         Assert.Equal(QueueCompare.GreaterThan, clauses[^1].Compare);
         Assert.Equal(SiteCalibrationQueue.SignerSequenceAfter, clauses[^1].Number);
-        Assert.Contains(clauses, clause => clause.Field == "signedCertificatePdfUrl" && clause.Compare == QueueCompare.IsNull);
+        Assert.Contains(clauses, clause => clause.Field == "signedCertificatePdfUrl" && clause.Compare == QueueCompare.Equal && clause.Text == "");
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class CertificateSequenceTests
         var clauses = SiteCalibrationQueue.SignedUpload(null);
         Assert.Equal("signedCertificatePdfUrl", clauses[^1].Field);
         Assert.Equal(QueueCompare.NotEqual, clauses[^1].Compare);
-        Assert.Contains(clauses, clause => clause.Field == "emaapSignedPdfUploadedAt" && clause.Compare == QueueCompare.IsNull);
+        Assert.Contains(clauses, clause => clause.Field == "emaapSignedPdfUploadedAt" && clause.Compare == QueueCompare.Equal && clause.Text == "");
         Assert.Equal("signedCertificatePdfUrl", SiteCalibrationQueue.OrderByField(clauses));
     }
 
@@ -46,7 +46,8 @@ public sealed class CertificateSequenceTests
     {
         var json = JsonSerializer.Serialize(
             SiteCalibrationQueue.StructuredQuery("siteCalibrations", SiteCalibrationQueue.PdfSigner(null)));
-        Assert.Contains("\"nullValue\":null", json, StringComparison.Ordinal);
+        Assert.Contains("\"stringValue\":\"\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("nullValue", json, StringComparison.Ordinal);
         Assert.Contains("\"integerValue\":\"2304\"", json, StringComparison.Ordinal);
         Assert.Contains("GREATER_THAN", json, StringComparison.Ordinal);
         Assert.Contains("certificateSequence", json, StringComparison.Ordinal);

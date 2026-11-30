@@ -99,6 +99,7 @@ internal sealed class PdfImageStampService
                 ["signedCertificatePdfContentType"] = "application/pdf",
                 ["signedCertificateUploadedAt"] = uploadedAt,
                 ["signedCertificateUploadedByUid"] = uploadedByUid,
+                ["emaapSignedPdfUploadedAt"] = "",
                 ["updatedAt"] = uploadedAt,
             },
             idToken,

@@ -283,6 +283,7 @@ export async function uploadSignedCertificatePdf(
     signedCertificatePdfContentType: 'application/pdf',
     signedCertificateUploadedAt: uploadedAt,
     signedCertificateUploadedByUid: user.uid,
+    emaapSignedPdfUploadedAt: '',
     updatedAt: uploadedAt,
   };
 

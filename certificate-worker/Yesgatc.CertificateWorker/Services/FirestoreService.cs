@@ -455,6 +455,11 @@ public sealed class FirestoreService
             fields["emaapCertificatePdfUrl"] = emaapCertificatePdfUrl.Trim();
         }
 
+        if (string.IsNullOrWhiteSpace(verification?.SignedCertificatePdfUrl))
+        {
+            fields["signedCertificatePdfUrl"] = "";
+        }
+
         var documents = new FirestoreDocumentClient(_settings);
         await documents.PatchFieldsAsync(
             "siteCalibrations",

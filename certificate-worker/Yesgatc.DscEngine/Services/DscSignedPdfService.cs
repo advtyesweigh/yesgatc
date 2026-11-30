@@ -64,6 +64,7 @@ public sealed class DscSignedPdfService
                 ["signedCertificatePdfContentType"] = "application/pdf",
                 ["signedCertificateUploadedAt"] = uploadedAt,
                 ["signedCertificateUploadedByUid"] = session.UserId,
+                ["emaapSignedPdfUploadedAt"] = "",
                 ["updatedAt"] = uploadedAt,
             },
             session.IdToken,

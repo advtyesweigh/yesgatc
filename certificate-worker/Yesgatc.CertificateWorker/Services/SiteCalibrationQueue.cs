@@ -37,7 +37,8 @@ public static class SiteCalibrationQueue
         }
 
         clauses.Add(new QueueClause("status", QueueCompare.Equal, "certified"));
-        clauses.Add(new QueueClause("signedCertificatePdfUrl", QueueCompare.IsNull));
+        // Empty string, not null. A composite index omits documents where the field was never written.
+        clauses.Add(new QueueClause("signedCertificatePdfUrl", QueueCompare.Equal, ""));
         clauses.Add(new QueueClause(
             "certificateSequence",
             QueueCompare.GreaterThan,
@@ -56,7 +57,7 @@ public static class SiteCalibrationQueue
             clauses.Add(new QueueClause("rcId", QueueCompare.Equal, rcId.Trim()));
         }
 
-        clauses.Add(new QueueClause("emaapSignedPdfUploadedAt", QueueCompare.IsNull));
+        clauses.Add(new QueueClause("emaapSignedPdfUploadedAt", QueueCompare.Equal, ""));
         clauses.Add(new QueueClause("signedCertificatePdfUrl", QueueCompare.NotEqual, ""));
         return clauses;
     }
