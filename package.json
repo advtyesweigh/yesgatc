@@ -22,6 +22,7 @@
     "backfill:remove-rv-gateway-fees": "node scripts/backfill-remove-rv-gateway-fees.mjs",
     "backfill:rv-payment-per-record": "node scripts/backfill-rv-payment-per-record.mjs",
     "backfill:seal-id": "node scripts/backfill-laboratory-seal-id.mjs",
+    "backfill:certificate-sequence": "node scripts/backfill-certificate-sequence.mjs",
     "backfill:rv-gst-bills": "node scripts/backfill-rv-gst-bills.mjs",
     "backfill:drafts-to-submitted": "node scripts/backfill-drafts-to-submitted.mjs",
     "import:emaap-pdfs": "node scripts/import-emaap-pdfs-mark-certified.mjs",

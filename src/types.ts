@@ -558,6 +558,8 @@ export interface SiteCalibration {
   certifiedAt?: string;
   /** Filled by certificate server when approved. */
   certificateNumber?: string;
+  /** Trailing number of certificateNumber. Queried by the certificate worker. */
+  certificateSequence?: number | null;
   /** Internal application reference — e.g. VC/26/1. Assigned at draft creation. */
   applicationNumber?: string;
   /** Frozen GST tax invoice snapshot (dated Super Admin rates). */

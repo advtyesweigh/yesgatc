@@ -25,6 +25,44 @@
       ]
     },
     {
+      "collectionGroup": "siteCalibrations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "emaapSignedPdfUploadedAt", "order": "ASCENDING" },
+        { "fieldPath": "signedCertificatePdfUrl", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "siteCalibrations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "rcId", "order": "ASCENDING" },
+        { "fieldPath": "emaapSignedPdfUploadedAt", "order": "ASCENDING" },
+        { "fieldPath": "signedCertificatePdfUrl", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "siteCalibrations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "signedCertificatePdfUrl", "order": "ASCENDING" },
+        { "fieldPath": "certificateSequence", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "siteCalibrations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "rcId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "signedCertificatePdfUrl", "order": "ASCENDING" },
+        { "fieldPath": "certificateSequence", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "walletTopUps",
       "queryScope": "COLLECTION",
       "fields": [

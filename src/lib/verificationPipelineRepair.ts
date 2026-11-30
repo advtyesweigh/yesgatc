@@ -29,6 +29,7 @@ function corruptedFieldCleanupPatch(
   const patch: UpdateData<SiteCalibration> = {};
   if (isCorruptedFirestoreString(record.certificateNumber)) {
     patch.certificateNumber = deleteField();
+    patch.certificateSequence = deleteField();
   }
   if (isCorruptedFirestoreString(record.approvedAt)) {
     patch.approvedAt = deleteField();
@@ -199,6 +200,7 @@ export async function repairVerificationSubmitted(
     certificatePdfName: deleteField(),
     certificatePdfContentType: deleteField(),
     certificateNumber: deleteField(),
+    certificateSequence: deleteField(),
     emaapCertificatePdfUrl: deleteField(),
     emaapIssuedCertificateNumber: deleteField(),
     signedCertificatePdfUrl: deleteField(),

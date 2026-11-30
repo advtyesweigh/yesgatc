@@ -444,7 +444,13 @@ public sealed class FirestoreService
 
         if (!string.IsNullOrWhiteSpace(certificateNumber))
         {
-            fields["certificateNumber"] = certificateNumber.Trim();
+            var trimmedNumber = certificateNumber.Trim();
+            fields["certificateNumber"] = trimmedNumber;
+            var sequence = SiteCalibrationRecord.ParseCertificateSequence(trimmedNumber);
+            if (sequence is int certificateSequence)
+            {
+                fields["certificateSequence"] = certificateSequence;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(emaapCertificatePdfUrl))
