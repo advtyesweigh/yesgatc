@@ -152,12 +152,9 @@ public sealed class FirestoreQueueListener : IAsyncDisposable
             });
         }
 
-        Query signedQuery = _db.Collection("siteCalibrations")
-            .WhereNotEqualTo("signedCertificatePdfUrl", "");
-        if (!string.IsNullOrWhiteSpace(ScopeRcId))
-        {
-            signedQuery = signedQuery.WhereEqualTo("rcId", ScopeRcId);
-        }
+        var signedQuery = SiteCalibrationQueue.Apply(
+            _db.Collection("siteCalibrations"),
+            SiteCalibrationQueue.SignedUpload(ScopeRcId));
 
         _signedUploadListener = signedQuery.Listen((snapshot, _) =>
         {
@@ -165,12 +162,9 @@ public sealed class FirestoreQueueListener : IAsyncDisposable
             return Task.CompletedTask;
         });
 
-        Query certifiedQuery = _db.Collection("siteCalibrations")
-            .WhereEqualTo("status", VerificationStatuses.Certified);
-        if (!string.IsNullOrWhiteSpace(ScopeRcId))
-        {
-            certifiedQuery = certifiedQuery.WhereEqualTo("rcId", ScopeRcId);
-        }
+        var certifiedQuery = SiteCalibrationQueue.Apply(
+            _db.Collection("siteCalibrations"),
+            SiteCalibrationQueue.PdfSigner(ScopeRcId));
 
         _certifiedListener = certifiedQuery.Listen((snapshot, _) =>
         {

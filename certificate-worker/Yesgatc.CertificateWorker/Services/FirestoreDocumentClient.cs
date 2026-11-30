@@ -329,6 +329,62 @@ internal sealed class FirestoreDocumentClient
         return results;
     }
 
+    public async Task<List<(string Id, Dictionary<string, JsonElement> Fields)>> QueryClausesAsync(
+        string collection,
+        IReadOnlyList<QueueClause> clauses,
+        string idToken,
+        CancellationToken cancellationToken = default)
+    {
+        if (clauses.Count == 0)
+        {
+            throw new InvalidOperationException($"A {collection} query needs at least one filter.");
+        }
+
+        var url =
+            $"https://firestore.googleapis.com/v1/projects/{_settings.ProjectId}/databases/(default)/documents:runQuery";
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", idToken);
+        request.Content = JsonContent.Create(new Dictionary<string, object>
+        {
+            ["structuredQuery"] = SiteCalibrationQueue.StructuredQuery(collection, clauses),
+        });
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new InvalidOperationException(
+                $"Could not query {collection} ({(int)response.StatusCode}): {body}");
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var rows = await JsonSerializer.DeserializeAsync<List<RunQueryRow>>(stream, cancellationToken: cancellationToken)
+            ?? [];
+        return MapRows(rows);
+    }
+
+    private static List<(string Id, Dictionary<string, JsonElement> Fields)> MapRows(List<RunQueryRow> rows)
+    {
+        var results = new List<(string Id, Dictionary<string, JsonElement> Fields)>();
+        foreach (var row in rows)
+        {
+            if (row.Document?.Fields is null || string.IsNullOrWhiteSpace(row.Document.Name))
+            {
+                continue;
+            }
+
+            var id = row.Document.Name.Split('/').LastOrDefault() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                continue;
+            }
+
+            results.Add((id, row.Document.Fields));
+        }
+
+        return results;
+    }
+
     private sealed record RunQueryRequest(
         [property: JsonPropertyName("structuredQuery")] StructuredQuery StructuredQuery);
 

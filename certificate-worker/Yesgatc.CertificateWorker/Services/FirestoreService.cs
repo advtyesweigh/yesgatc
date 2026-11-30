@@ -47,16 +47,10 @@ public sealed class FirestoreService
         string idToken,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<SiteCalibrationRecord> rows;
-        try
-        {
-            rows = await QuerySignedCertificatePdfsAsync(idToken, cancellationToken);
-        }
-        catch (InvalidOperationException)
-        {
-            rows = await GetVerificationsByStatusAsync("certified", idToken, cancellationToken);
-        }
-
+        var rows = await QueryQueueAsync(
+            SiteCalibrationQueue.SignedUpload(QueueRcIdFilter),
+            idToken,
+            cancellationToken);
         return EmaapSignedPdfUploadFilter.Apply(rows, QueueRcIdFilter);
     }
 
@@ -70,8 +64,11 @@ public sealed class FirestoreService
             return [];
         }
 
-        var certified = await GetVerificationsByStatusAsync("certified", idToken, cancellationToken);
-        return PdfSignerQueueFilter.Apply(certified, signerRcIds, QueueRcIdFilter);
+        var pending = await QueryQueueAsync(
+            SiteCalibrationQueue.PdfSigner(QueueRcIdFilter),
+            idToken,
+            cancellationToken);
+        return PdfSignerQueueFilter.Apply(pending, signerRcIds, QueueRcIdFilter);
     }
 
     public async Task MarkEmaapSignedPdfUploadedAsync(
@@ -795,43 +792,19 @@ public sealed class FirestoreService
             cancellationToken);
     }
 
-    private async Task<IReadOnlyList<SiteCalibrationRecord>> QuerySignedCertificatePdfsAsync(
+    private async Task<IReadOnlyList<SiteCalibrationRecord>> QueryQueueAsync(
+        IReadOnlyList<QueueClause> clauses,
         string idToken,
         CancellationToken cancellationToken)
     {
         var rcNames = await GetRcCenterNamesAsync(idToken, cancellationToken);
-        var urlFilter = new QueryFilter(
-            new FieldFilter(
-                new FieldReference("signedCertificatePdfUrl"),
-                "NOT_EQUAL",
-                new FirestoreValue { StringValue = "" }));
-        QueryFilter where = urlFilter;
-        if (!string.IsNullOrWhiteSpace(QueueRcIdFilter))
-        {
-            where = new QueryFilter(
-                CompositeFilter: new CompositeFilter(
-                    "AND",
-                    [
-                        urlFilter,
-                        new QueryFilter(
-                            new FieldFilter(
-                                new FieldReference("rcId"),
-                                "EQUAL",
-                                new FirestoreValue { StringValue = QueueRcIdFilter })),
-                    ]));
-        }
-
-        var rows = await RunQueryAsync(
-            new StructuredQuery(
-                [new CollectionSelector("siteCalibrations")],
-                where),
+        var documents = new FirestoreDocumentClient(_settings);
+        var rows = await documents.QueryClausesAsync(
+            "siteCalibrations",
+            clauses,
             idToken,
             cancellationToken);
-
-        return rows
-            .Where(row => row.Document is not null)
-            .Select(row => MapDocument(row.Document!, rcNames))
-            .ToList();
+        return rows.Select(row => MapFromFields(row.Id, row.Fields, rcNames)).ToList();
     }
 
     private async Task<IReadOnlyList<SiteCalibrationRecord>> GetVerificationsByStatusAsync(

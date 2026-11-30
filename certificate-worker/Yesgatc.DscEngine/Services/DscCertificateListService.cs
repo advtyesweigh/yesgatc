@@ -23,10 +23,9 @@ public sealed class DscCertificateListService
             throw new InvalidOperationException("RC session is missing.");
         }
 
-        var rows = await _documents.QueryEqualAsync(
+        var rows = await _documents.QueryClausesAsync(
             "siteCalibrations",
-            "rcId",
-            rcUid,
+            SiteCalibrationQueue.PdfSigner(rcUid),
             idToken,
             cancellationToken);
 

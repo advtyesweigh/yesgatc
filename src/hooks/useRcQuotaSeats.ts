@@ -37,6 +37,7 @@ import type { SiteCalibration } from '../types';
 export function useRcQuotaSeats(
   rcUid: string | null | undefined,
   records: SiteCalibration[],
+  options?: { recordsAreRcWide?: boolean },
 ): RcQuotaSeats & {
   ready: boolean;
   allotmentRows: YesoneSerialAllotment[];
@@ -44,6 +45,7 @@ export function useRcQuotaSeats(
   reservedAssignments: YesoneReservedAssignment[];
   voidedSerials: string[];
 } {
+  const recordsAreRcWide = options?.recordsAreRcWide === true;
   const { isRcAdmin } = useRcScope();
   const { products } = useAppContext();
   const [companyName, setCompanyName] = useState('');
@@ -68,7 +70,7 @@ export function useRcQuotaSeats(
   const [batchLoaded, setBatchLoaded] = useState(!rcUid);
 
   useEffect(() => {
-    if (!rcUid) {
+    if (!rcUid || recordsAreRcWide) {
       setRcWideRecords(null);
       return;
     }
@@ -82,7 +84,7 @@ export function useRcQuotaSeats(
       },
       () => setRcWideRecords(null),
     );
-  }, [rcUid]);
+  }, [rcUid, recordsAreRcWide]);
 
   useEffect(() => {
     if (!rcUid) {
@@ -255,7 +257,7 @@ export function useRcQuotaSeats(
         companyName,
         ovQuota,
         ovQuotaUsed,
-        recordsAreRcWide: rcWideRecords != null || isRcAdmin,
+        recordsAreRcWide: rcWideRecords != null || isRcAdmin || recordsAreRcWide,
         storedSerials,
         allotSerials,
         voidedSerials,
@@ -279,6 +281,7 @@ export function useRcQuotaSeats(
       pasSerials,
       rcCode,
       rcWideRecords,
+      recordsAreRcWide,
       records,
       reservedByUid,
       reservedForUids,

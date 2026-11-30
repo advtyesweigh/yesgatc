@@ -196,7 +196,7 @@ export const VrAllotted: React.FC = () => {
     desktop: HTMLElement | null;
   }>({ mobile: null, desktop: null });
 
-  const seats = useRcQuotaSeats(rcUid, records);
+  const seats = useRcQuotaSeats(rcUid, records, { recordsAreRcWide: true });
   const pasProductIds = useMemo(() => pasProductIdSet(products), [products]);
 
   const loadVerifiers = useCallback(async () => {

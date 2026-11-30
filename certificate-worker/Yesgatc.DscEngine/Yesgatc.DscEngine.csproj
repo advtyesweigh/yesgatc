@@ -35,6 +35,7 @@
     <Compile Include="..\Yesgatc.CertificateWorker\Models\WorkerSettings.cs" Link="Shared\Models\WorkerSettings.cs" />
     <Compile Include="..\Yesgatc.CertificateWorker\Services\FirebaseAuthService.cs" Link="Shared\Services\FirebaseAuthService.cs" />
     <Compile Include="..\Yesgatc.CertificateWorker\Services\FirestoreDocumentClient.cs" Link="Shared\Services\FirestoreDocumentClient.cs" />
+    <Compile Include="..\Yesgatc.CertificateWorker\Services\SiteCalibrationQueue.cs" Link="Shared\Services\SiteCalibrationQueue.cs" />
     <Compile Include="..\Yesgatc.CertificateWorker\Services\FirestoreFieldReader.cs" Link="Shared\Services\FirestoreFieldReader.cs" />
     <Compile Include="..\Yesgatc.CertificateWorker\Services\LocalCredentialsStore.cs" Link="Shared\Services\LocalCredentialsStore.cs" />
     <Compile Include="..\Yesgatc.CertificateWorker\Services\WorkerDataPaths.cs" Link="Shared\Services\WorkerDataPaths.cs" />
