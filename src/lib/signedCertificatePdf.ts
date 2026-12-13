@@ -36,17 +36,15 @@ export function isLegacySignedSequence(record: SiteCalibration): boolean {
   return sequence != null && sequence <= LEGACY_SIGNED_CERTIFICATE_SEQUENCE_MAX;
 }
 
-/** Show/download the DSC PDF only after eMAAP Issued upload (legacy seq ≤2304 needs no upload). */
+/** Show/download the signed PDF from YesGATC even when eMAAP has not stored the upload. */
 export function canShowSignedCertificatePdf(record: SiteCalibration): boolean {
   if (isVerificationCertificateVoided(record)) return false;
-  if (!hasSignedCertificatePdf(record)) return false;
-  if (isLegacySignedSequence(record)) return true;
-  return hasEmaapSignedPdfUpload(record);
+  return hasSignedCertificatePdf(record);
 }
 
 /**
- * Verifier Certificates list: own job is visible only after RC signed PDF
- * and eMAAP Issued upload (legacy signed sequences included).
+ * Verifier Certificates list: own job is visible once the signed PDF is in YesGATC.
+ * eMAAP Issued upload is tracked separately and does not hide the file.
  */
 export function isVerifierVisibleIssuedCertificate(record: SiteCalibration): boolean {
   if (isVerificationCertificateVoided(record)) return false;
@@ -63,7 +61,7 @@ export function certificateSignStatus(record: SiteCalibration): CertificateSignS
 
 export type SignedCertificateAvailability = 'available' | 'missing' | 'legacy' | 'voided';
 
-/** Issued certs. Public "signed" means on eMAAP (or legacy). Firebase-only stays hidden. */
+/** Issued certs. A signed PDF in YesGATC is downloadable even if eMAAP rejected the upload. */
 export function signedCertificateAvailability(
   record: SiteCalibration,
 ): SignedCertificateAvailability | null {
@@ -206,7 +204,7 @@ export function resolveCertificateDownloadUrl(record: SiteCalibration): string |
   return resolveSignedCertificatePdfOnlyUrl(record) || resolveCertificatePreviewUrl(record);
 }
 
-/** Direct PDF file for in-app view / native share (Epson, WhatsApp). Signed only after eMAAP upload. */
+/** Direct PDF file for in-app view / native share (Epson, WhatsApp). Signed file wins when we have it. */
 export function resolveCertificatePdfFileUrl(record: SiteCalibration): string | null {
   const signed = resolveSignedCertificatePdfOnlyUrl(record);
   if (signed) return signed;

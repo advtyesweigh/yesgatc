@@ -198,7 +198,7 @@ public partial class MainWindow : Window
     private async Task SignSelectedAsync(bool upload)
     {
         var selected = SelectedRows()
-            .Where(item => item.SignStatus != DscSignStatus.Voided)
+            .Where(item => item.SignStatus == DscSignStatus.NotSigned)
             .ToList();
         if (selected.Count == 0)
         {
@@ -318,7 +318,7 @@ public partial class MainWindow : Window
         }
 
         var selected = SelectedRows()
-            .Where(item => item.SignStatus == DscSignStatus.Signed)
+            .Where(item => item.HasSignedPdf)
             .ToList();
         if (selected.Count == 0)
         {
@@ -469,8 +469,7 @@ public partial class MainWindow : Window
         rows = statusIndex switch
         {
             1 => rows.Where(item => item.SignStatus == DscSignStatus.NotSigned),
-            2 => rows.Where(item => item.SignStatus == DscSignStatus.Signed),
-            3 => rows.Where(item => item.SignStatus == DscSignStatus.Voided),
+            2 => rows.Where(item => item.SignStatus == DscSignStatus.WaitingOnVps),
             _ => rows,
         };
 
@@ -495,9 +494,9 @@ public partial class MainWindow : Window
 
     private string CountSummary(int? shown = null)
     {
-        var signed = _all.Count(item => item.SignStatus == DscSignStatus.Signed);
+        var waiting = _all.Count(item => item.SignStatus == DscSignStatus.WaitingOnVps);
         var unsigned = _all.Count(item => item.SignStatus == DscSignStatus.NotSigned);
-        var core = $"{_all.Count} issued · {signed} signed · {unsigned} not signed";
+        var core = $"{_all.Count} issued · {waiting} waiting on VPS · {unsigned} not signed";
         if (shown is int n && n != _all.Count)
         {
             return $"{n} shown · {core}";
@@ -508,12 +507,9 @@ public partial class MainWindow : Window
 
     private void CertGrid_LoadingRow(object? sender, DataGridRowEventArgs e)
     {
-        var signed = e.Row.DataContext is DscCertificateRecord record
-            && record.SignStatus == DscSignStatus.Signed;
-        var voided = e.Row.DataContext is DscCertificateRecord row
-            && row.SignStatus == DscSignStatus.Voided;
-        e.Row.Classes.Set("dsc-signed", signed);
-        e.Row.Classes.Set("dsc-voided", voided);
+        var waiting = e.Row.DataContext is DscCertificateRecord record
+            && record.SignStatus == DscSignStatus.WaitingOnVps;
+        e.Row.Classes.Set("dsc-waiting", waiting);
     }
 
     private static bool IsFatalTokenError(Exception ex)
@@ -533,14 +529,14 @@ public partial class MainWindow : Window
         var selected = SelectedRows().ToList();
         var canSign = !_busy
             && _session is not null
-            && selected.Any(item => item.SignStatus != DscSignStatus.Voided);
+            && selected.Any(item => item.SignStatus == DscSignStatus.NotSigned);
         var unsigned = _all.Count(item => item.SignStatus == DscSignStatus.NotSigned);
         SignButton.IsEnabled = canSign;
         SignAllButton.IsEnabled = !_busy && _session is not null && unsigned > 0;
         SignLocalButton.IsEnabled = canSign;
         DownloadButton.IsEnabled = !_busy
             && _session is not null
-            && selected.Any(item => item.SignStatus == DscSignStatus.Signed);
+            && selected.Any(item => item.HasSignedPdf);
     }
 
     private void RefreshTokenHint()

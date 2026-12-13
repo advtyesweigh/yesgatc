@@ -13,9 +13,15 @@ public sealed record EmaapCertificateDownloadResult(
     string? EmaapPdfUrl = null);
 
 /// <summary>
-/// eMAAP Certificates Issued: dismiss success OK, open list, match Belongs to + Mobile.
-/// Pending rows (empty certificate number) show Generate Certificate. That click posts
-/// generate-third-party and the list refresh fills the number plus a PDF link.
+/// uploadSignedPdfManual result. Stored is true only when eMAAP returns _resultflag 1.
+/// A false result still leaves the YesGATC signed PDF in place.
+/// </summary>
+public sealed record EmaapSignedPdfUploadOutcome(bool Stored, string Message);
+
+/// <summary>
+/// eMAAP Certificates Issued: dismiss success OK, then download the row saved by form/save.
+/// That record id is required: many pending rows share Belongs to and Mobile.
+/// Generate Certificate posts generate-third-party?record_id= and the refresh fills the number plus a PDF link.
 /// Signed rows show Download. Temp PDF rows show Download Certificate. Either opens the PDF.
 /// </summary>
 public static class EmaapCertificatesIssuedAutomation
@@ -199,7 +205,7 @@ public static class EmaapCertificatesIssuedAutomation
         cancellationToken.ThrowIfCancellationRequested();
     }
 
-    public static async Task UploadSignedPdfAsync(
+    public static async Task<EmaapSignedPdfUploadOutcome> UploadSignedPdfAsync(
         IPage page,
         string certificateNumber,
         string localPdfPath,
@@ -235,20 +241,182 @@ public static class EmaapCertificatesIssuedAutomation
                 $"Issued row {row.CertificateNumber} does not match {certificateNumber}.");
         }
 
-        var clicked = await ClickIssuedUploadSignedPdfAsync(page, row);
-        if (!clicked)
+        // The row button posts the same endpoint, then shows "First Generate Certificate!"
+        // for every failure. Send record_id + pdf ourselves so the real server message is kept.
+        var outcome = await PostUploadSignedPdfAsync(
+            page,
+            certificateNumber.Trim(),
+            localPdfPath,
+            cancellationToken);
+        await DismissSuccessOkAsync(page, cancellationToken);
+        await WaitUntilOverlaysClearAsync(page, cancellationToken, maxSeconds: 8);
+        return outcome;
+    }
+
+    /// <summary>
+    /// POST /api/v1/certificate/uploadSignedPdfManual with the issued record id and the PDF.
+    /// The browser sets the multipart boundary. The portal dialog's axios call does not.
+    /// </summary>
+    internal static async Task<EmaapSignedPdfUploadOutcome> PostUploadSignedPdfAsync(
+        IPage page,
+        string certificateNumber,
+        string localPdfPath,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var bytes = await File.ReadAllBytesAsync(localPdfPath, cancellationToken);
+        if (bytes.Length < 5 || System.Text.Encoding.ASCII.GetString(bytes, 0, 4) != "%PDF")
         {
             throw new InvalidOperationException(
-                $"Upload Signed PDF / Sign and Upload button missing for {certificateNumber}.");
+                $"Signed PDF for {certificateNumber} is not a valid PDF.");
         }
 
-        if (await TryWaitForSignedPdfDropzoneAsync(page))
+        var raw = await page.EvaluateAsync<string>(
+            """
+            async ({ cert, pdfBase64, fileName }) => {
+              const token = localStorage.getItem('accessToken') || '';
+              if (!token) {
+                return JSON.stringify({ status: 0, body: '{"_resultflag":"0","message":"eMAAP session has no access token."}' });
+              }
+              const headers = { Authorization: 'Bearer ' + token, Accept: 'application/json' };
+              const want = String(cert || '').replace(/\s+/g, '').toUpperCase();
+              let createdBy = '';
+              for (const key of Object.keys(localStorage)) {
+                const raw = localStorage.getItem(key) || '';
+                if (!raw || raw.length > 8000 || raw[0] !== '{') continue;
+                try {
+                  const user = JSON.parse(raw);
+                  const id = user && (user.id || user.user_id || user.userId);
+                  if (id && (user.email || user.name || user.mobile || user.user_name || user.username)) {
+                    createdBy = String(id);
+                    break;
+                  }
+                } catch (e) {}
+              }
+              const lookup = async (params) => {
+                const res = await fetch(location.origin + '/gatcapi/api/v1/sttl/list?' + params.toString(), {
+                  headers,
+                  credentials: 'include'
+                });
+                const data = await res.json();
+                const rows = Array.isArray(data.rows) ? data.rows : [];
+                return rows.find(row => String(row.third_party_cert_no || '').replace(/\s+/g, '').toUpperCase() === want) || null;
+              };
+              const filtered = new URLSearchParams({
+                form_id: '1',
+                page: '1',
+                size: '10',
+                equal_to: 'Y',
+                third_party_cert_no: cert
+              });
+              if (createdBy) filtered.set('created_by', createdBy);
+              let row = await lookup(filtered);
+              if (!row) {
+                filtered.delete('created_by');
+                row = await lookup(filtered);
+              }
+              if (!row || !row.id) {
+                return JSON.stringify({
+                  status: 0,
+                  body: '{"_resultflag":"0","message":"Certificate row was not found for upload."}'
+                });
+              }
+              const binary = atob(pdfBase64);
+              const arr = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i++) arr[i] = binary.charCodeAt(i);
+              const file = new File([arr], fileName || 'signed.pdf', { type: 'application/pdf' });
+              const fd = new FormData();
+              fd.append('record_id', String(row.id));
+              fd.append('pdf', file);
+              const up = await fetch(location.origin + '/gatcapi/api/v1/certificate/uploadSignedPdfManual', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + token },
+                credentials: 'include',
+                body: fd
+              });
+              const text = await up.text();
+              return JSON.stringify({ status: up.status, body: text.slice(0, 2000) });
+            }
+            """,
+            new Dictionary<string, object>
+            {
+                ["cert"] = certificateNumber,
+                ["pdfBase64"] = Convert.ToBase64String(bytes),
+                ["fileName"] = Path.GetFileName(localPdfPath),
+            });
+
+        int status = 0;
+        string? body = null;
+        try
         {
-            await AttachAndConfirmSignedPdfModalAsync(page, localPdfPath, certificateNumber, cancellationToken);
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.TryGetProperty("status", out var statusEl) && statusEl.TryGetInt32(out var parsed))
+            {
+                status = parsed;
+            }
+
+            if (doc.RootElement.TryGetProperty("body", out var bodyEl))
+            {
+                body = bodyEl.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+            body = raw;
         }
 
-        await DismissSuccessOkAsync(page, cancellationToken);
-        await WaitUntilOverlaysClearAsync(page, cancellationToken, maxSeconds: 15);
+        return ParseUploadSignedPdfResponse(status, body);
+    }
+
+    internal static EmaapSignedPdfUploadOutcome ParseUploadSignedPdfResponse(int httpStatus, string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return new EmaapSignedPdfUploadOutcome(
+                false,
+                $"eMAAP upload returned HTTP {httpStatus} with an empty body.");
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var flag = ReadJsonString(root, "_resultflag");
+            var message = ReadJsonString(root, "message");
+            if (flag == "1")
+            {
+                return new EmaapSignedPdfUploadOutcome(
+                    true,
+                    string.IsNullOrWhiteSpace(message) ? "Signed PDF uploaded successfully." : message);
+            }
+
+            var detail = string.IsNullOrWhiteSpace(message) ? body.Trim() : message;
+            if (httpStatus > 0)
+            {
+                detail = $"HTTP {httpStatus}: {detail}";
+            }
+
+            return new EmaapSignedPdfUploadOutcome(false, detail);
+        }
+        catch (JsonException)
+        {
+            return new EmaapSignedPdfUploadOutcome(false, body.Trim());
+        }
+    }
+
+    private static string? ReadJsonString(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null,
+        };
     }
 
     private static async Task<bool> IsCertificatesIssuedPageAsync(IPage page)
@@ -422,6 +590,117 @@ public static class EmaapCertificatesIssuedAutomation
         }
     }
 
+    /// <summary>
+    /// After manufacturer submit, generate and download the row whose id came back from form/save.
+    /// Belong-to and mobile are shared by thousands of pending rows, so they are not the key.
+    /// </summary>
+    private static async Task<EmaapCertificateDownloadResult> DownloadBySavedRecordIdAsync(
+        IPage page,
+        long recordId,
+        string downloadDirectory,
+        PartyContactDetails party,
+        CancellationToken cancellationToken,
+        Func<string, Task>? onCertificateMatchedAsync)
+    {
+        var json = await page.EvaluateAsync<string>(
+            """
+            async (recordId) => {
+              const token = localStorage.getItem('accessToken') || '';
+              const headers = { Accept: 'application/json' };
+              if (token) headers.Authorization = 'Bearer ' + token;
+              const id = String(recordId);
+              const origin = location.origin;
+              const ready = (row) => row
+                && String(row.third_party_cert_no || '').trim()
+                && String(row.signed_pdf_path || row.temp_pdf_path || '').trim();
+              async function load() {
+                const r = await fetch(
+                  origin + '/gatcapi/api/v1/sttl/list?form_id=1&id=' + encodeURIComponent(id),
+                  { headers, credentials: 'include', cache: 'no-store' });
+                const body = await r.json();
+                const rows = body.rows || [];
+                return rows.find(e => String(e.id) === id) || rows[0] || null;
+              }
+              let row = await load();
+              if (!ready(row)) {
+                await fetch(
+                  origin + '/gatcapi/api/v1/certificate/generate-third-party?record_id=' + encodeURIComponent(id),
+                  { method: 'POST', headers, credentials: 'include' });
+                for (let i = 0; i < 10 && !ready(row); i++) {
+                  await new Promise(resolve => setTimeout(resolve, 700));
+                  row = await load();
+                }
+              }
+              if (!ready(row)) {
+                return JSON.stringify({ error: 'missing', id });
+              }
+              return JSON.stringify({
+                cert: String(row.third_party_cert_no).trim(),
+                pdf: String(row.signed_pdf_path || row.temp_pdf_path).trim()
+              });
+            }
+            """,
+            recordId);
+
+        string? certificateNumber = null;
+        string? pdfUrl = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("cert", out var cert))
+            {
+                certificateNumber = cert.GetString();
+            }
+
+            if (root.TryGetProperty("pdf", out var pdf))
+            {
+                pdfUrl = pdf.GetString();
+            }
+        }
+        catch (JsonException)
+        {
+            json = string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(certificateNumber) || string.IsNullOrWhiteSpace(pdfUrl))
+        {
+            throw new InvalidOperationException(
+                $"eMAAP saved record {recordId} for {party.BelongToName} / {party.Mobile} " +
+                "but Generate Certificate did not assign a certificate number and PDF.");
+        }
+
+        if (onCertificateMatchedAsync is not null)
+        {
+            try
+            {
+                await onCertificateMatchedAsync(certificateNumber);
+            }
+            catch
+            {
+                // Best-effort persist — download must still proceed.
+            }
+        }
+
+        Directory.CreateDirectory(downloadDirectory);
+        var savePath = Path.Combine(
+            downloadDirectory,
+            $"{SanitizeFileSegment(certificateNumber)}.pdf");
+        TryDeleteFile(savePath);
+
+        var saved = await TrySaveValidPdfFromBrowserTabAsync(page, pdfUrl, savePath, cancellationToken);
+        if (!saved.Ok || !await IsValidPdfFileAsync(savePath, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                $"eMAAP certificate {certificateNumber} (record {recordId}) PDF did not download from {pdfUrl}.");
+        }
+
+        return new EmaapCertificateDownloadResult(
+            NormalizeCertificateNumber(certificateNumber),
+            savePath,
+            NormalizeEmaapCertificatePdfUrl(saved.EmaapUrl ?? pdfUrl));
+    }
+
     public static async Task<EmaapCertificateDownloadResult> DownloadHighestMatchingAsync(
         IPage page,
         PartyContactDetails party,
@@ -431,7 +710,8 @@ public static class EmaapCertificatesIssuedAutomation
         Func<string, Task>? onCertificateMatchedAsync = null,
         IReadOnlyCollection<string>? excludeCertificateNumbers = null,
         int? minExclusiveSequence = null,
-        string? serialNumber = null)
+        string? serialNumber = null,
+        long? savedRecordId = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(party);
@@ -439,6 +719,18 @@ public static class EmaapCertificatesIssuedAutomation
         // Mandatory: dismiss "Record saved successfully" OK before looking for Download.
         await DismissSuccessOkAsync(page, cancellationToken);
         await WaitUntilOverlaysClearAsync(page, cancellationToken, maxSeconds: 15);
+
+        if (savedRecordId is > 0)
+        {
+            return await DownloadBySavedRecordIdAsync(
+                page,
+                savedRecordId.Value,
+                downloadDirectory,
+                party,
+                cancellationToken,
+                onCertificateMatchedAsync);
+        }
+
         await OpenCertificatesIssuedAsync(page, cancellationToken);
 
         var wantBelong = NormalizeName(party.BelongToName);
@@ -664,7 +956,7 @@ public static class EmaapCertificatesIssuedAutomation
               const norm = (s) => String(s || '').replace(/\s+/g, '');
               const want = norm(wantCert).toUpperCase();
               const seq = want.split('/').pop();
-              const trs = Array.from(document.querySelectorAll('table.custom-table tbody tr'));
+              const trs = Array.from(document.querySelectorAll('table.custom-table tbody tr, table tbody tr'));
               for (let index = 0; index < trs.length; index++) {
                 const tr = trs[index];
                 const certCell = Array.from(tr.querySelectorAll('td')).find(td =>
@@ -996,7 +1288,9 @@ public static class EmaapCertificatesIssuedAutomation
                 """
                 async (targetUrl) => {
                   const target = targetUrl || location.href;
-                  const r = await fetch(target, { credentials: 'include', cache: 'no-store' });
+                  const token = localStorage.getItem('accessToken') || '';
+                  const headers = token ? { Authorization: 'Bearer ' + token } : {};
+                  const r = await fetch(target, { credentials: 'include', cache: 'no-store', headers });
                   if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + target);
                   const buf = await r.arrayBuffer();
                   const bytes = new Uint8Array(buf);
@@ -1842,19 +2136,28 @@ public static class EmaapCertificatesIssuedAutomation
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var seq = certificateNumber.Trim().Split('/').LastOrDefault() ?? certificateNumber;
-        seq = seq.Trim();
-        if (string.IsNullOrWhiteSpace(seq))
+        var certificate = certificateNumber.Trim();
+        if (string.IsNullOrWhiteSpace(certificate))
         {
             return;
         }
 
-        await page.Locator("table.custom-table thead tr.filter-row").First.WaitForAsync(
-            new LocatorWaitForOptions
+        var filterReady = DateTime.UtcNow.AddSeconds(12);
+        while (DateTime.UtcNow < filterReady)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var ready = await page.EvaluateAsync<bool>(
+                """
+                () => Array.from(document.querySelectorAll('table thead')).some(thead =>
+                  thead.querySelector('input[type="text"], input:not([type])'));
+                """);
+            if (ready)
             {
-                State = WaitForSelectorState.Visible,
-                Timeout = 12_000,
-            });
+                break;
+            }
+
+            await page.WaitForTimeoutAsync(300);
+        }
 
         // Portal search button: if the list is not on page 1 it only changes the page and
         // the refetch uses the previous filter. Playwright's click also hangs because the
@@ -1863,7 +2166,7 @@ public static class EmaapCertificatesIssuedAutomation
         for (var pass = 0; pass < 2; pass++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var armed = await ArmCertificateColumnFilterAsync(page, seq);
+            var armed = await ArmCertificateColumnFilterAsync(page, certificate);
             if (!armed)
             {
                 throw new InvalidOperationException(
@@ -1891,7 +2194,7 @@ public static class EmaapCertificatesIssuedAutomation
         var snapshot = await page.EvaluateAsync<string>(
             """
             () => {
-              const tables = Array.from(document.querySelectorAll('table.custom-table'));
+              const tables = Array.from(document.querySelectorAll('table'));
               const bits = tables.slice(0, 2).map((table, n) => {
                 const headerRow = table.querySelector('thead tr:not(.filter-row)');
                 const filterRow = table.querySelector('thead tr.filter-row');
@@ -1909,7 +2212,7 @@ public static class EmaapCertificatesIssuedAutomation
             """);
 
         throw new InvalidOperationException(
-            $"Certificates Issued filter for {seq} returned no row. {snapshot}");
+            $"Certificates Issued filter for {certificate} returned no row. {snapshot}");
     }
 
     private static async Task<bool> ArmCertificateColumnFilterAsync(IPage page, string seq)
@@ -1924,10 +2227,14 @@ public static class EmaapCertificatesIssuedAutomation
                 el.dispatchEvent(new Event('change', { bubbles: true }));
               };
               const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-              const tables = Array.from(document.querySelectorAll('table.custom-table'));
+              const tables = Array.from(document.querySelectorAll('table'));
               for (const table of tables) {
-                const headerRow = table.querySelector('thead tr:not(.filter-row)');
-                const filterRow = table.querySelector('thead tr.filter-row');
+                const rows = Array.from(table.querySelectorAll('thead tr'));
+                const filterRow = rows.find(tr => tr.querySelector('input'))
+                  || table.querySelector('thead tr.filter-row');
+                const headerRow = rows.find(tr => /certificate/i.test(tr.innerText || '') && tr !== filterRow)
+                  || rows.find(tr => /certificate/i.test(tr.innerText || ''))
+                  || table.querySelector('thead tr:not(.filter-row)');
                 if (!headerRow || !filterRow) continue;
                 const headers = Array.from(headerRow.children);
                 const filters = Array.from(filterRow.children);
@@ -1957,8 +2264,11 @@ public static class EmaapCertificatesIssuedAutomation
         await page.EvaluateAsync(
             """
             () => {
-              const btn = document.querySelector('table.custom-table thead tr.filter-row button.filter-search-btn')
-                || document.querySelector('button.filter-search-btn');
+              const named = Array.from(document.querySelectorAll('table thead button, table thead a'))
+                .find(el => /^search$/i.test((el.innerText || '').replace(/\s+/g, ' ').trim()));
+              const btn = named
+                || document.querySelector('button.filter-search-btn')
+                || document.querySelector('table thead button');
               if (btn) btn.click();
             }
             """);
@@ -1974,7 +2284,7 @@ public static class EmaapCertificatesIssuedAutomation
             cancellationToken.ThrowIfCancellationRequested();
             var spinning = await page.EvaluateAsync<bool>(
                 """
-                () => !!document.querySelector('table.custom-table tbody .spinner-border')
+                () => !!document.querySelector('table tbody .spinner-border')
                 """);
             if (spinning)
             {

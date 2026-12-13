@@ -93,15 +93,14 @@
                           SelectionChanged="StatusFilterBox_SelectionChanged">
                     <ComboBoxItem Content="All DSC statuses"/>
                     <ComboBoxItem Content="Not signed"/>
-                    <ComboBoxItem Content="Signed"/>
-                    <ComboBoxItem Content="Voided"/>
+                    <ComboBoxItem Content="Waiting on VPS"/>
                 </ComboBox>
                 <TextBlock x:Name="CountText"
                            Grid.Column="4"
                            VerticalAlignment="Center"
                            TextAlignment="Right"
                            TextWrapping="Wrap"
-                           Text="0 issued · 0 signed · 0 not signed"/>
+                           Text="0 issued · 0 waiting on VPS · 0 not signed"/>
             </Grid>
 
             <DataGrid x:Name="CertGrid"
@@ -116,17 +115,11 @@
                       LoadingRow="CertGrid_LoadingRow"
                       SelectionChanged="CertGrid_SelectionChanged">
                 <DataGrid.Styles>
-                    <Style Selector="DataGridRow.dsc-signed">
-                        <Setter Property="Background" Value="#D7EDDA"/>
+                    <Style Selector="DataGridRow.dsc-waiting">
+                        <Setter Property="Background" Value="#FFF3D6"/>
                     </Style>
-                    <Style Selector="DataGridRow.dsc-signed:selected">
-                        <Setter Property="Background" Value="#B4D8BC"/>
-                    </Style>
-                    <Style Selector="DataGridRow.dsc-voided">
-                        <Setter Property="Background" Value="#EFEFEF"/>
-                    </Style>
-                    <Style Selector="DataGridRow.dsc-voided:selected">
-                        <Setter Property="Background" Value="#DEDEDE"/>
+                    <Style Selector="DataGridRow.dsc-waiting:selected">
+                        <Setter Property="Background" Value="#F3E0A8"/>
                     </Style>
                 </DataGrid.Styles>
                 <DataGrid.Columns>
@@ -147,7 +140,7 @@
                                         Width="140"/>
                     <DataGridTextColumn Header="DSC"
                                         Binding="{Binding SignStatusLabel}"
-                                        Width="100"/>
+                                        Width="140"/>
                 </DataGrid.Columns>
             </DataGrid>
         </Grid>

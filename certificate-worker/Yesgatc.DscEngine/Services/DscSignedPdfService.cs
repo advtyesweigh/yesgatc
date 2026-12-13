@@ -120,7 +120,7 @@ public sealed class DscSignedPdfService
         string destinationPath,
         CancellationToken cancellationToken = default)
     {
-        if (record.SignStatus != DscSignStatus.Signed)
+        if (!record.HasSignedPdf)
         {
             throw new InvalidOperationException($"{record.CertificateNumber} is not signed.");
         }

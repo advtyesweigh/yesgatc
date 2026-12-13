@@ -1050,11 +1050,18 @@ public sealed class AutomationService : IAsyncDisposable
             ? await ResolveFirebaseIdToken(cancellationToken)
             : firebaseIdToken;
         var localPath = await SaveSignedPdfLocalAsync(job, token, cancellationToken);
-        await EmaapCertificatesIssuedAutomation.UploadSignedPdfAsync(
+        var outcome = await EmaapCertificatesIssuedAutomation.UploadSignedPdfAsync(
             page,
             job.CertificateNumber!,
             localPath,
             cancellationToken);
+        if (!outcome.Stored)
+        {
+            return
+                $"Signed PDF for {job.CertificateNumber} stays available in YesGATC. " +
+                $"eMAAP did not store it: {outcome.Message}";
+        }
+
         await _firestoreService.MarkEmaapSignedPdfUploadedAsync(job, token, cancellationToken);
         return $"Uploaded signed PDF for {job.CertificateNumber} to eMAAP. Unsigned Firebase PDF removed.";
     }
@@ -1246,7 +1253,7 @@ public sealed class AutomationService : IAsyncDisposable
                 "Standard weight photo is missing on the verification record (needed for eMAAP Upload)."));
         }
 
-        await FillStarterFormWithSessionRetryAsync(
+        var savedRecordId = await FillStarterFormWithSessionRetryAsync(
             page,
             party,
             instrument,
@@ -1270,7 +1277,8 @@ public sealed class AutomationService : IAsyncDisposable
             preferCertificateNumber: null,
             filledPhotoCount: filledCount,
             minExclusiveSequence,
-            cancellationToken);
+            cancellationToken,
+            savedRecordId);
     }
 
     /// <summary>Navigate home if needed; auto captcha+OTP when signed out.</summary>
@@ -1329,7 +1337,7 @@ public sealed class AutomationService : IAsyncDisposable
         }
     }
 
-    private async Task FillStarterFormWithSessionRetryAsync(
+    private async Task<long?> FillStarterFormWithSessionRetryAsync(
         IPage page,
         PartyContactDetails party,
         InstrumentDetails instrument,
@@ -1340,7 +1348,7 @@ public sealed class AutomationService : IAsyncDisposable
     {
         try
         {
-            await EmaapCertificateGenerationAutomation.FillStarterFormAsync(
+            return await EmaapCertificateGenerationAutomation.FillStarterFormAsync(
                 page,
                 party,
                 instrument,
@@ -1375,7 +1383,7 @@ public sealed class AutomationService : IAsyncDisposable
             }
 
             await EnsureEmaapLoggedInForWorkAsync(page, cancellationToken);
-            await EmaapCertificateGenerationAutomation.FillStarterFormAsync(
+            return await EmaapCertificateGenerationAutomation.FillStarterFormAsync(
                 page,
                 party,
                 instrument,
@@ -1407,7 +1415,8 @@ public sealed class AutomationService : IAsyncDisposable
         string? preferCertificateNumber,
         int filledPhotoCount,
         int? minExclusiveSequence,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long? savedRecordId = null)
     {
         var exclude = new List<string>(SnapshotClaimedEmaapCerts());
         var prefer = preferCertificateNumber;
@@ -1426,7 +1435,8 @@ public sealed class AutomationService : IAsyncDisposable
                     onCertificateMatchedAsync: null,
                     excludeCertificateNumbers: exclude,
                     minExclusiveSequence: string.IsNullOrWhiteSpace(prefer) ? minExclusiveSequence : null,
-                    serialNumber: instrument.SerialNumber);
+                    serialNumber: instrument.SerialNumber,
+                    savedRecordId: savedRecordId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

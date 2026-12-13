@@ -30,7 +30,12 @@ public static class EmaapCertificateGenerationAutomation
 
     public const string PrincipalOfficerName = "HARISH RAMANKUTTY";
 
-    public static async Task FillStarterFormAsync(
+    /// <summary>
+    /// Fills and, unless <paramref name="fillOnly"/>, submits the manufacturer form.
+    /// Returns the eMAAP record id from <c>POST /api/v1/form/save</c>. Certificates Issued
+    /// has many pending rows for the same party and mobile; that id is how the new row is found.
+    /// </summary>
+    public static async Task<long?> FillStarterFormAsync(
         IPage page,
         PartyContactDetails party,
         InstrumentDetails instrument,
@@ -92,19 +97,64 @@ public static class EmaapCertificateGenerationAutomation
         if (fillOnly)
         {
             await page.BringToFrontAsync();
-            return;
+            return null;
         }
 
-        await ClickSubmitCertificateDetailsAsync(page, cancellationToken);
+        var savedRecordId = await ClickSubmitCertificateDetailsAsync(page, cancellationToken);
         await EmaapCertificatesIssuedAutomation.DismissSuccessOkAsync(
             page,
             cancellationToken,
             requireSubmitSuccess: true);
 
         await page.BringToFrontAsync();
+        return savedRecordId;
     }
 
-    private static async Task ClickSubmitCertificateDetailsAsync(
+    /// <summary>Save body <c>{"_resultflag":"1","id":3531409}</c> → 3531409.</summary>
+    internal static long? TryParseFormSaveRecordId(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("_resultflag", out var flag)
+                && flag.ValueKind == System.Text.Json.JsonValueKind.String
+                && flag.GetString() != "1")
+            {
+                return null;
+            }
+
+            if (!root.TryGetProperty("id", out var id))
+            {
+                return null;
+            }
+
+            if (id.ValueKind == System.Text.Json.JsonValueKind.Number && id.TryGetInt64(out var n) && n > 0)
+            {
+                return n;
+            }
+
+            if (id.ValueKind == System.Text.Json.JsonValueKind.String
+                && long.TryParse(id.GetString(), out var parsed)
+                && parsed > 0)
+            {
+                return parsed;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    private static async Task<long?> ClickSubmitCertificateDetailsAsync(
         IPage page,
         CancellationToken cancellationToken)
     {
@@ -130,10 +180,28 @@ public static class EmaapCertificateGenerationAutomation
         }
 
         await btn.First.ScrollIntoViewIfNeededAsync();
+
+        // Manufacturer submit posts form/save and returns the issued-list record id.
+        // A later sttl/save with a null third-party id fails and is ignored by the portal.
+        var saveResponse = page.WaitForResponseAsync(
+            response => response.Request.Method == "POST"
+                && response.Url.Contains("/api/v1/form/save", StringComparison.OrdinalIgnoreCase),
+            new PageWaitForResponseOptions { Timeout = 60_000 });
+
         await btn.First.ClickAsync(new LocatorClickOptions { Timeout = 15_000 });
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Allow post-submit navigation / toast to settle.
+        long? savedRecordId = null;
+        try
+        {
+            var response = await saveResponse;
+            savedRecordId = TryParseFormSaveRecordId(await response.TextAsync());
+        }
+        catch (PlaywrightException)
+        {
+            // Dialog handling below still confirms the save. Download then uses party matching.
+        }
+
         try
         {
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new PageWaitForLoadStateOptions
@@ -145,6 +213,8 @@ public static class EmaapCertificateGenerationAutomation
         {
             await page.WaitForTimeoutAsync(300);
         }
+
+        return savedRecordId;
     }
 
     /// <summary>
@@ -439,10 +509,10 @@ public static class EmaapCertificateGenerationAutomation
         await FillByIdAsync(page, "#money_receipt_no", receiptNo);
 
         var isoDate = isOv
-            ? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : FirstNonEmpty(
-                ToHtmlDate(instrument.MoneyReceiptDated),
-                DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            ? IndiaTodayIso()
+            : FirstNonEmpty(ToHtmlDate(instrument.MoneyReceiptDated), IndiaTodayIso());
+        // Portal rejects a Date earlier than today ("Date can not be before dd-MM-yyyy").
+        isoDate = NotBeforeToday(isoDate);
         // eMAAP renamed #date → #next_verification_due (label still "Date").
         await FillFirstMatchingAsync(
             page,
@@ -663,6 +733,32 @@ public static class EmaapCertificateGenerationAutomation
         return string.Empty;
     }
 
+    /// <summary>eMAAP Date cannot be earlier than today in India.</summary>
+    internal static string NotBeforeToday(string? isoDate)
+    {
+        var today = IndiaTodayIso();
+        if (!DateTime.TryParseExact(
+                (isoDate ?? string.Empty).Trim(),
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var parsed))
+        {
+            return today;
+        }
+
+        return parsed.Date < IndiaToday() ? today : parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+
+    private static string IndiaTodayIso() =>
+        IndiaToday().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static DateTime IndiaToday()
+    {
+        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, ist).Date;
+    }
+
     private static async Task AssertAlphanumericFieldAcceptedAsync(
         IPage page,
         string selector,
@@ -833,7 +929,8 @@ public static class EmaapCertificateGenerationAutomation
                 }
               }
               if (!matched) return false;
-              el.value = matched.value;
+              const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+              setter.call(el, matched.value);
               el.dispatchEvent(new Event('input', { bubbles: true }));
               el.dispatchEvent(new Event('change', { bubbles: true }));
               if (invokeOnchange) {
@@ -892,6 +989,7 @@ public static class EmaapCertificateGenerationAutomation
             }
         }
 
+        await EnsureSelfManufactureTabAsync(page);
         await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Certificate Generation" })
             .Or(page.GetByText("Certificate Generation", new PageGetByTextOptions { Exact = false }))
             .First
@@ -901,6 +999,37 @@ public static class EmaapCertificateGenerationAutomation
                 Timeout = 30_000,
             });
         cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// OV and RV are filed on Self Manufacture Certificates. The 3rd Party tab only lists
+    /// instruments with a third-party GATC, which leaves Instrument Type empty for this account.
+    /// </summary>
+    private static async Task EnsureSelfManufactureTabAsync(IPage page)
+    {
+        var tab = page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions
+        {
+            Name = "Self Manufacture Certificates",
+        });
+        if (await tab.CountAsync() == 0)
+        {
+            return;
+        }
+
+        var selected = await tab.First.GetAttributeAsync("aria-selected");
+        if (string.Equals(selected, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await tab.First.ClickAsync(new LocatorClickOptions { Timeout = 8_000 });
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Certificate Generation" })
+            .First
+            .WaitForAsync(new LocatorWaitForOptions
+            {
+                State = WaitForSelectorState.Visible,
+                Timeout = 15_000,
+            });
     }
 
     private static async Task ClickCertificateGenerationButtonAsync(IPage page, CancellationToken cancellationToken)
@@ -942,6 +1071,36 @@ public static class EmaapCertificateGenerationAutomation
             State = WaitForSelectorState.Visible,
             Timeout = 20_000,
         });
+
+        var optionDeadline = DateTime.UtcNow.AddSeconds(12);
+        while (DateTime.UtcNow < optionDeadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var hasInstrument = await select.EvaluateAsync<bool>(
+                """
+                (el, value) => Array.from(el.options || []).some(o => o.value === value)
+                """,
+                InstrumentTypeValue);
+            if (hasInstrument)
+            {
+                break;
+            }
+
+            await page.WaitForTimeoutAsync(400);
+        }
+
+        var ready = await select.EvaluateAsync<bool>(
+            """
+            (el, value) => Array.from(el.options || []).some(o => o.value === value)
+            """,
+            InstrumentTypeValue);
+        if (!ready)
+        {
+            throw new InvalidOperationException(
+                "eMAAP Instrument Type has no Class III 150kg option. " +
+                "OV and RV are filed on Self Manufacture Certificates. " +
+                "The 3rd Party tab only lists a third-party GATC, which this account does not have.");
+        }
 
         var current = await select.InputValueAsync();
         if (current == InstrumentTypeValue)
@@ -1017,7 +1176,8 @@ public static class EmaapCertificateGenerationAutomation
                 matched = el.options[0] || null;
               }
               if (!matched) return false;
-              el.value = matched.value;
+              const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+              setter.call(el, matched.value);
               el.dispatchEvent(new Event('input', { bubbles: true }));
               el.dispatchEvent(new Event('change', { bubbles: true }));
               if (callShblocks && typeof shblocks === 'function') {

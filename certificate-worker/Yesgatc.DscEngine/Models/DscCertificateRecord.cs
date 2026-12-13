@@ -4,6 +4,7 @@ public enum DscSignStatus
 {
     NotSigned,
     Signed,
+    WaitingOnVps,
     Voided,
 }
 
@@ -24,11 +25,14 @@ public sealed class DscCertificateRecord
     public string? EmaapCertificatePdfUrl { get; init; }
     public string? SignedCertificatePdfUrl { get; init; }
     public string? SignedCertificatePdfPath { get; init; }
+    public string? EmaapSignedPdfUploadedAt { get; init; }
     public string? CertificateVoidedAt { get; init; }
     public string? SupersededByResubmissionId { get; init; }
 
     public bool IsVoided => !string.IsNullOrWhiteSpace(CertificateVoidedAt);
     public bool IsSuperseded => !string.IsNullOrWhiteSpace(SupersededByResubmissionId);
+    public bool HasSignedPdf => !string.IsNullOrWhiteSpace(SignedCertificatePdfUrl);
+    public bool IsWaitingOnVps => HasSignedPdf && string.IsNullOrWhiteSpace(EmaapSignedPdfUploadedAt);
 
     public bool IsIssuedCertificate =>
         string.Equals(Status, "certified", StringComparison.OrdinalIgnoreCase)
@@ -51,6 +55,7 @@ public sealed class DscCertificateRecord
     public string SignStatusLabel => SignStatus switch
     {
         DscSignStatus.Voided => "Voided",
+        DscSignStatus.WaitingOnVps => "Waiting on VPS",
         DscSignStatus.Signed => "Signed",
         _ => "Not signed",
     };
@@ -71,6 +76,7 @@ public sealed class DscCertificateRecord
             EmaapCertificatePdfUrl = EmaapCertificatePdfUrl,
             SignedCertificatePdfUrl = url,
             SignedCertificatePdfPath = path ?? SignedCertificatePdfPath,
+            EmaapSignedPdfUploadedAt = "",
             CertificateVoidedAt = CertificateVoidedAt,
             SupersededByResubmissionId = SupersededByResubmissionId,
         };
@@ -88,7 +94,12 @@ public sealed class DscCertificateRecord
             return DscSignStatus.Voided;
         }
 
-        if (!string.IsNullOrWhiteSpace(SignedCertificatePdfUrl))
+        if (IsWaitingOnVps)
+        {
+            return DscSignStatus.WaitingOnVps;
+        }
+
+        if (HasSignedPdf)
         {
             return DscSignStatus.Signed;
         }
