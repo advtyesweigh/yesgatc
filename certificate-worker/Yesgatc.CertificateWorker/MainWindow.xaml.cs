@@ -29,7 +29,8 @@ public partial class MainWindow : Window
         string Message,
         bool BrowserDisconnected = false,
         bool HaltBatch = false,
-        bool SoftFail = false);
+        bool SoftFail = false,
+        bool StopStage = false);
 
     private sealed class ParallelBatchStats
     {
@@ -67,6 +68,8 @@ public partial class MainWindow : Window
     private bool _processFillQueue = true;
     private bool _processSignerQueue = true;
     private bool _processSignedUploadQueue = true;
+    /// <summary>eMAAP signed-upload endpoint is down (missing log_activity). Fill keeps running.</summary>
+    private bool _signedUploadBlocked;
     private bool _suppressProcessQueueSwitchEvent;
     private bool _autoWorkerPausedForDoca;
     private bool _emaapReadyForJobs;
@@ -2146,7 +2149,7 @@ public partial class MainWindow : Window
         var snapshot = await RunOnUiAsync(() => (
             ProcessFill: _processFillQueue,
             ProcessSigner: _processSignerQueue,
-            ProcessSigned: _processSignedUploadQueue,
+            ProcessSigned: SignedUploadsActive,
             FillJobs: _jobs
                 .Where(item => item.NeedsPipelineWork && _jobRetries.IsEligible(item.Id))
                 .Select(item => item.Record)
@@ -2302,6 +2305,11 @@ public partial class MainWindow : Window
     private static int ResolveMaxRetriesFor(SiteCalibrationRecord job) =>
         Math.Max(1, App.Settings.AutoWorker.MaxSubmitRetries);
 
+    private bool SignedUploadsActive => _processSignedUploadQueue && !_signedUploadBlocked;
+
+    private static bool IsEmaapLogActivityOutage(string? message) =>
+        message?.Contains("log_activity", StringComparison.OrdinalIgnoreCase) == true;
+
     private void ScheduleJobRetry(SiteCalibrationRecord job, string error, int? maxRetries = null)
     {
         var max = maxRetries ?? ResolveMaxRetriesFor(job);
@@ -2407,13 +2415,13 @@ public partial class MainWindow : Window
         var signerEligible = _processSignerQueue
             ? _pdfSignerJobs.Count(item => _jobRetries.IsEligible(item.Id))
             : 0;
-        var signedEligible = _processSignedUploadQueue
+        var signedEligible = SignedUploadsActive
             ? _signedUploadJobs.Count(item => _jobRetries.IsEligible(item.Id))
             : 0;
         var stage = WorkerQueueStagePicker.Next(
             _processFillQueue,
             _processSignerQueue,
-            _processSignedUploadQueue,
+            SignedUploadsActive,
             fillEligible,
             signerEligible,
             signedEligible,
@@ -2434,9 +2442,9 @@ public partial class MainWindow : Window
             skipped.Add("signer off");
         }
 
-        if (!_processSignedUploadQueue)
+        if (!SignedUploadsActive)
         {
-            skipped.Add("signed off");
+            skipped.Add(_signedUploadBlocked ? "signed paused (log_activity)" : "signed off");
         }
 
         var skipNote = skipped.Count > 0 ? $" · {string.Join(", ", skipped)}" : string.Empty;
@@ -3406,7 +3414,7 @@ public partial class MainWindow : Window
 
         if (job.IsEligibleForSignedPdfUpload)
         {
-            return _processSignedUploadQueue;
+            return SignedUploadsActive;
         }
 
         return _processSignerQueue;
@@ -3583,6 +3591,14 @@ public partial class MainWindow : Window
             ScheduleJobRetry(job, result.Message);
             _ = RecordPipelineFailureAsync(job, result.Message);
             HaltWorkerPipeline($"{batchLabel} · {result.Message}");
+            stopBatch = true;
+            return true;
+        }
+
+        if (result.StopStage)
+        {
+            lastError = result.Message;
+            SetStatusSafe($"{batchLabel} · {result.Message}", StatusKind.Info);
             stopBatch = true;
             return true;
         }
@@ -3966,6 +3982,17 @@ public partial class MainWindow : Window
             {
                 var uploadToken = await GetFreshIdTokenAsync();
                 var message = await automation.UploadEmaapSignedPdfAsync(job, uploadToken);
+                if (IsEmaapLogActivityOutage(message))
+                {
+                    _signedUploadBlocked = true;
+                    var notice =
+                        "Signed PDF uploads paused for this run. eMAAP did not store the PDF " +
+                        "(database table log_activity is missing). Fill continues.";
+                    AddActivityEntry(message);
+                    AddActivityEntry(notice);
+                    return new JobPipelineResult(false, false, notice, StopStage: true);
+                }
+
                 AddActivityEntry(message);
                 return new JobPipelineResult(true, false, message);
             }
@@ -4498,13 +4525,13 @@ public partial class MainWindow : Window
         var signerEligible = _processSignerQueue
             ? _pdfSignerJobs.Count(item => _jobRetries.IsEligible(item.Id))
             : 0;
-        var signedEligible = _processSignedUploadQueue
+        var signedEligible = SignedUploadsActive
             ? _signedUploadJobs.Count(item => _jobRetries.IsEligible(item.Id))
             : 0;
         var stage = WorkerQueueStagePicker.Next(
             _processFillQueue,
             _processSignerQueue,
-            _processSignedUploadQueue,
+            SignedUploadsActive,
             fillEligible,
             signerEligible,
             signedEligible,

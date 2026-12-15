@@ -1163,19 +1163,8 @@ public sealed class AutomationService : IAsyncDisposable
                 cancellationToken);
         }
 
-        int? minExclusiveSequence = null;
-        if (!fillOnly)
-        {
-            minExclusiveSequence = await EmaapCertificatesIssuedAutomation.PeekHighestIssuedSequenceAsync(
-                    page,
-                    cancellationToken)
-                ?? await EmaapCertificatesIssuedAutomation.PeekHighestMatchingSequenceAsync(
-                    page,
-                    party,
-                    cancellationToken);
-        }
-
         // Submit already saved; issued row may still have an empty cert number. Download only.
+        // Sequence peek happens inside the download, and only when form/save did not return an id.
         if (!fillOnly && FirestoreService.IsPostSubmitPdfHalt(job.PipelineFailureMessage))
         {
             return await DownloadIssuedPdfAndMarkCertifiedAsync(
@@ -1186,7 +1175,7 @@ public sealed class AutomationService : IAsyncDisposable
                 token,
                 preferCertificateNumber: null,
                 filledPhotoCount: 0,
-                minExclusiveSequence,
+                minExclusiveSequence: null,
                 cancellationToken);
         }
 
@@ -1204,11 +1193,11 @@ public sealed class AutomationService : IAsyncDisposable
                 "seal", "Verification seal photo", "emaap-photo-5-seal.jpg"),
         };
 
-        // GDI+ Image.Save is not thread-safe. Parallel prepare was leaving the plate or
-        // weights JPEG missing, which the worker then reported as a permanent data error.
-        foreach (var slot in slots)
-        {
-            var downloaded = await imageDownload.TryDownloadVerificationImageAsync(
+        // Downloads are independent HTTP reads into per-kind files. GDI+ Image.Save is
+        // not thread-safe, so the resize stays serial — parallel prepare was dropping
+        // the plate or weights JPEG and the worker treated that as a permanent data error.
+        var downloads = await Task.WhenAll(slots.Select(slot =>
+            imageDownload.TryDownloadVerificationImageAsync(
                 job.Id,
                 instrument.SerialNumber,
                 slot.Url,
@@ -1216,8 +1205,11 @@ public sealed class AutomationService : IAsyncDisposable
                 slot.ContentType,
                 slot.Kind,
                 slot.Label,
-                cancellationToken);
+                cancellationToken)));
 
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var downloaded = downloads[i];
             if (downloaded is null)
             {
                 preparedPaths.Add(string.Empty);
@@ -1229,7 +1221,7 @@ public sealed class AutomationService : IAsyncDisposable
                 Path.GetDirectoryName(downloaded.LocalPath) ?? photoDir,
                 _settings.DocaUploadImageMaxBytes,
                 _settings.DocaUploadImageMaxEdgePx,
-                outputFileName: slot.OutFile);
+                outputFileName: slots[i].OutFile);
             preparedPaths.Add(File.Exists(prepared.Path) ? prepared.Path : string.Empty);
         }
 
@@ -1276,7 +1268,7 @@ public sealed class AutomationService : IAsyncDisposable
             token,
             preferCertificateNumber: null,
             filledPhotoCount: filledCount,
-            minExclusiveSequence,
+            minExclusiveSequence: null,
             cancellationToken,
             savedRecordId);
     }
@@ -1418,6 +1410,21 @@ public sealed class AutomationService : IAsyncDisposable
         CancellationToken cancellationToken,
         long? savedRecordId = null)
     {
+        // Happy path downloads by the form/save id and does not need the issued list.
+        // Open Certificates Issued only when that id is missing, so the next fill stays on the form.
+        if (savedRecordId is not > 0
+            && string.IsNullOrWhiteSpace(preferCertificateNumber)
+            && minExclusiveSequence is null)
+        {
+            minExclusiveSequence = await EmaapCertificatesIssuedAutomation.PeekHighestIssuedSequenceAsync(
+                    page,
+                    cancellationToken)
+                ?? await EmaapCertificatesIssuedAutomation.PeekHighestMatchingSequenceAsync(
+                    page,
+                    party,
+                    cancellationToken);
+        }
+
         var exclude = new List<string>(SnapshotClaimedEmaapCerts());
         var prefer = preferCertificateNumber;
         EmaapCertificateDownloadResult? download = null;

@@ -1053,14 +1053,49 @@ public static class EmaapCertificateGenerationAutomation
         cancellationToken.ThrowIfCancellationRequested();
     }
 
+    /// <summary>
+    /// Certificate Generation sometimes leaves the list on screen. A 30s wait for
+    /// #instrument_type was counted as a failed submit and hit max retries.
+    /// Re-click, then open the form URL, before giving up.
+    /// </summary>
     private static async Task WaitForGenerateFormAsync(IPage page, CancellationToken cancellationToken)
     {
-        await page.Locator("#instrument_type").WaitForAsync(new LocatorWaitForOptions
+        var form = page.Locator("#instrument_type");
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            State = WaitForSelectorState.Visible,
-            Timeout = 30_000,
-        });
-        cancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await form.First.WaitForAsync(new LocatorWaitForOptions
+                {
+                    State = WaitForSelectorState.Visible,
+                    Timeout = attempt == 0 ? 8_000 : 12_000,
+                });
+                return;
+            }
+            catch (TimeoutException)
+            {
+            }
+
+            await EmaapCertificatesIssuedAutomation.DismissSuccessOkAsync(page, cancellationToken);
+            if (attempt == 0)
+            {
+                await EnsureSelfManufactureTabAsync(page);
+                await ClickCertificateGenerationButtonAsync(page, cancellationToken);
+                continue;
+            }
+
+            await page.GotoAsync("https://emaap.gov.in/gatc/gatc/edit", new PageGotoOptions
+            {
+                WaitUntil = WaitUntilState.DOMContentLoaded,
+                Timeout = 30_000,
+            });
+            await EnsureSelfManufactureTabAsync(page);
+        }
+
+        throw new InvalidOperationException(
+            "eMAAP Certificate Generation form did not open (#instrument_type). " +
+            $"Current URL: {page.Url}");
     }
 
     private static async Task SelectInstrumentTypeAsync(IPage page, CancellationToken cancellationToken)
