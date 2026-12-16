@@ -13,7 +13,6 @@ import {
   canSubmitVerification,
   matchesVerificationTypeFilter,
   normalizeVerificationStatus,
-  tallyVerificationStatusFilters,
   tallyVerificationTypeFilters,
 } from '../../lib/verificationRequest';
 import { matchesVerificationSearch } from '../../lib/verificationListSearch';
@@ -33,8 +32,8 @@ import {
   buildSerialGroupMap,
   buildVerificationListDisplay,
   matchesVerificationListStatusFilter,
-  tallyVerificationStatusFiltersCollapsed,
   verificationListCollapsedForCounts,
+  verificationListStatusCounts,
 } from '../../lib/verificationListGrouping';
 import { paginateItems, VERIFICATION_TABLE_PAGE_SIZE } from '../../lib/tablePagination';
 import { VerificationListFilters,
@@ -459,31 +458,9 @@ export const AdminVerificationList: React.FC = () => {
     [statusFilter, typeFilter, rcFilter, searchTerm, rcCenterNameByRcId],
   );
 
-  const counts = useMemo(() => {
-    const scoped = tallyVerificationStatusFiltersCollapsed(durationScoped, listFilters);
-    const lifetime = tallyVerificationStatusFilters(records);
-    return {
-      ...scoped,
-      pending_rc: lifetime.pending_rc,
-      failed_submit: lifetime.failed_submit,
-    };
-  }, [durationScoped, listFilters, records]);
-  const dashCounts = useMemo(() => {
-    const scoped = tallyVerificationStatusFilters(durationScoped);
-    const lifetime = tallyVerificationStatusFilters(records);
-    return {
-      ...scoped,
-      pending_rc: lifetime.pending_rc,
-      failed_submit: lifetime.failed_submit,
-    };
-  }, [durationScoped, records]);
-  const dashOvCount = useMemo(
-    () => tallyVerificationTypeFilters(durationScoped).OV,
-    [durationScoped],
-  );
-  const dashRvCount = useMemo(
-    () => tallyVerificationTypeFilters(durationScoped).RV,
-    [durationScoped],
+  const counts = useMemo(
+    () => verificationListStatusCounts(durationScoped, records, listFilters),
+    [durationScoped, records, listFilters],
   );
   const typeCounts = useMemo(
     () =>
@@ -1154,9 +1131,9 @@ export const AdminVerificationList: React.FC = () => {
           )}
 
           <VerificationListStatusDash
-            counts={dashCounts}
-            ovCount={dashOvCount}
-            rvCount={dashRvCount}
+            counts={counts}
+            ovCount={typeCounts.OV}
+            rvCount={typeCounts.RV}
             notSignedCount={signedPdfCounts.notSigned}
             statusFilter={statusFilter}
             onStatusFilterChange={value => {

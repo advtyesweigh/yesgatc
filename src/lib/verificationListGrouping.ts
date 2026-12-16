@@ -11,6 +11,7 @@ import {
   matchesVerificationStatusFilter,
   matchesVerificationTypeFilter,
   normalizeVerificationStatus,
+  tallyVerificationStatusFilters,
   type VerificationStatusFilter,
   type VerificationTypeFilter,
   type VerificationStatusFilterCounts,
@@ -356,4 +357,29 @@ export function tallyVerificationStatusFiltersCollapsed(
   tally.duplicates = countVerificationDuplicates(duplicateRecords, allRecords);
 
   return tally;
+}
+
+/**
+ * Status menu and top strip.
+ * Collapsed rows match the table (one row per RC + serial).
+ * Pending RC stays one row per job. Fail is collapsed across all dates.
+ */
+export function verificationListStatusCounts(
+  durationScoped: SiteCalibration[],
+  allRecords: SiteCalibration[],
+  filters: VerificationListActiveFilters,
+): VerificationStatusFilterCounts {
+  const scoped = tallyVerificationStatusFiltersCollapsed(durationScoped, filters);
+  const pendingRc = tallyVerificationStatusFilters(allRecords).pending_rc;
+  const failedSubmit = verificationListCollapsedForCounts(
+    allRecords,
+    { ...filters, statusFilter: 'failed_submit' },
+    ['type', 'rc', 'search'],
+  ).length;
+
+  return {
+    ...scoped,
+    pending_rc: pendingRc,
+    failed_submit: failedSubmit,
+  };
 }
