@@ -16,6 +16,8 @@ public sealed class SiteCalibrationRecord
     public string? CertificatePdfUrl { get; init; }
     public string? CertificatePdfPath { get; init; }
     public string? CertificateNumber { get; init; }
+    public string? ImageSignedCertificatePdfUrl { get; init; }
+    public string? ImageSignedCertificatePdfPath { get; init; }
     public string? SignedCertificatePdfUrl { get; init; }
     public string? SignedCertificatePdfPath { get; init; }
     public string? EmaapSignedPdfUploadedAt { get; init; }
@@ -75,24 +77,44 @@ public sealed class SiteCalibrationRecord
     public bool IsAfterLegacySequence =>
         ParseCertificateSequence(CertificateNumber) is int sequence && sequence > LegacySignedSequenceMax;
 
-    /// <summary>Certified, seq &gt; 2304, signed PDF in Firebase, not yet pushed to eMAAP.</summary>
+    public bool HasImageSignedPdf =>
+        !string.IsNullOrWhiteSpace(ImageSignedCertificatePdfUrl)
+        || !string.IsNullOrWhiteSpace(ImageSignedCertificatePdfPath);
+
+    public bool HasFinalSignedPdf =>
+        !string.IsNullOrWhiteSpace(SignedCertificatePdfUrl)
+        || !string.IsNullOrWhiteSpace(SignedCertificatePdfPath);
+
+    /// <summary>Certified, seq &gt; 2304, digitally signed PDF in Firebase, not yet pushed to eMAAP.</summary>
     public bool IsEligibleForSignedPdfUpload =>
         IsCertified
         && !IsSuperseded
         && !IsVoided
         && IsAfterLegacySequence
-        && !string.IsNullOrWhiteSpace(SignedCertificatePdfUrl)
+        && HasFinalSignedPdf
         && string.IsNullOrWhiteSpace(EmaapSignedPdfUploadedAt);
 
     /// <summary>
-    /// Certified, seq &gt; 2304, no signed PDF yet. RC must also be Super Admin “PDF signer”.
+    /// Certified, seq &gt; 2304, no image stamp yet, no final signed PDF.
     /// </summary>
     public bool IsEligibleForPdfSignerQueue =>
         IsCertified
         && !IsSuperseded
         && !IsVoided
         && IsAfterLegacySequence
-        && string.IsNullOrWhiteSpace(SignedCertificatePdfUrl);
+        && !HasImageSignedPdf
+        && !HasFinalSignedPdf;
+
+    /// <summary>
+    /// Image-stamped PDF waiting for the central digital signature. List only until that engine exists.
+    /// </summary>
+    public bool IsEligibleForDigitalSignHold =>
+        IsCertified
+        && !IsSuperseded
+        && !IsVoided
+        && IsAfterLegacySequence
+        && HasImageSignedPdf
+        && !HasFinalSignedPdf;
 
     /// <summary>Single production stage: Submitted → eMAAP fill+certify → PDF → Firebase certified.</summary>
     public bool NeedsPipelineWork => IsSubmitted;
@@ -102,8 +124,10 @@ public sealed class SiteCalibrationRecord
             ? "eMAAP · Fill & certify"
             : IsEligibleForSignedPdfUpload
                 ? "eMAAP · Upload signed PDF"
-                : IsEligibleForPdfSignerQueue
-                    ? "PDF signer"
+                : IsEligibleForDigitalSignHold
+                    ? "Wait · digital sign"
+                    : IsEligibleForPdfSignerQueue
+                    ? "Image stamp"
                     : "Complete";
 
     public string PipelineDateDisplay =>

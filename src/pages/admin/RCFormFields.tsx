@@ -12,10 +12,6 @@ import {
 import type { ProductFileMeta } from '../../lib/productApprovalUpload';
 import type { RcFormValues } from '../../lib/rcProfileFields';
 import { StorageImage } from '../../components/StorageImage';
-import {
-  RC_CERTIFICATION_METHOD_EDIT_OPTIONS,
-  type RcCertificationMethod,
-} from '../../lib/rcCertificationMethod';
 import { PdfSignerSignEditor } from '../../components/PdfSignerSignEditor';
 import { UploadField } from './productFormUi';
 
@@ -471,37 +467,16 @@ export const RCFormFields: React.FC<RCFormFieldsProps> = ({
 
       <div className="product-form-flat-row product-form-flat-row--scale rc-form-row-cert-settings">
         <span className="product-form-flat-row-title">Settings for certification</span>
-        <div className="rc-cert-settings" role="radiogroup" aria-label="Certification method">
-          {RC_CERTIFICATION_METHOD_EDIT_OPTIONS.map(option => {
-            const on = values.certificationMethod === option.id;
-            const switchDisabled = locked || submitting || !canEditCertification;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                className={`rc-cert-settings__row${on ? ' is-on' : ''}`}
-                role="radio"
-                aria-checked={on}
-                disabled={switchDisabled}
-                onClick={() => onChange({ certificationMethod: option.id as RcCertificationMethod })}
-              >
-                <span>{option.label}</span>
-                <span className={`rc-cert-settings__switch${on ? ' is-on' : ''}`} aria-hidden />
-              </button>
-            );
-          })}
-        </div>
         {!canEditCertification ? (
           <p className="text-muted text-xs mb-0 mt-2 rc-form-hint">Only Super Admin can change this.</p>
         ) : null}
         <p className="text-muted text-xs mb-0 mt-2 rc-form-hint">
-          After 2304: worker generates the eMAAP PDF, DSC Engine / PDF signer stores the signed PDF,
-          then the worker uploads it on Certificates Issued.
+          After 2304: worker generates the eMAAP PDF, stamps this officer signature, then the
+          certificate waits for the central digital sign before eMAAP upload.
         </p>
-        {values.certificationMethod === 'pdf_signer' ? (
-          <div className="rc-pdf-signer-upload">
+        <div className="rc-pdf-signer-upload">
             <p className="text-muted text-xs mb-2 mt-3 rc-form-hint">
-              Upload officer signature and name as one JPG or PNG.
+              Upload or replace officer signature and name as one JPG or PNG.
             </p>
             {signerSign ? (
               <PdfSignerSignEditor
@@ -522,7 +497,7 @@ export const RCFormFields: React.FC<RCFormFieldsProps> = ({
             ) : (
               <UploadField
                 label="Signature & name"
-                hint="JPG / PNG · required"
+                hint="JPG / PNG"
                 uploadDisabled={!canUploadFiles || !canEditCertification}
                 disabledReason={
                   !canEditCertification
@@ -545,8 +520,7 @@ export const RCFormFields: React.FC<RCFormFieldsProps> = ({
                 readOnly={locked}
               />
             )}
-          </div>
-        ) : null}
+        </div>
       </div>
       </fieldset>
     </div>

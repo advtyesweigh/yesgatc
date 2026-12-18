@@ -16,11 +16,12 @@ internal static class RcCertificationMethods
         string.Equals(value, AutoDsc, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// eMAAP profile said PDF signer. Promote leftover manual / unset — never overwrite Auto DSC.
+    /// eMAAP profile said PDF signer. Promote leftover manual / unset / Auto DSC.
     /// </summary>
     public static bool ShouldPromoteToPdfSigner(string? currentMethod) =>
-        !IsPdfSigner(currentMethod) && !IsAutoDsc(currentMethod);
+        !IsPdfSigner(currentMethod);
 
+    /// <summary>Every RC uses image stamp. Auto DSC is retired.</summary>
     public static bool IsEffectivePdfSigner(string? certificationMethod, string? emaapSignerType) =>
-        IsPdfSigner(certificationMethod) || (IsPdfSigner(emaapSignerType) && !IsAutoDsc(certificationMethod));
+        true;
 }

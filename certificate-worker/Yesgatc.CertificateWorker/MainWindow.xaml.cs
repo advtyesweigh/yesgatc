@@ -42,6 +42,7 @@ public partial class MainWindow : Window
 
     private readonly ObservableCollection<CertificationQueueItem> _jobs = [];
     private readonly ObservableCollection<CertificationQueueItem> _pdfSignerJobs = [];
+    private readonly ObservableCollection<CertificationQueueItem> _digitalHoldJobs = [];
     private readonly ObservableCollection<CertificationQueueItem> _signedUploadJobs = [];
     private readonly ObservableCollection<ActivityLogEntry> _activityLog = [];
     private bool _syncingQueueSelection;
@@ -112,6 +113,7 @@ public partial class MainWindow : Window
         _queueListener.QueueUpdated += OnQueueListenerUpdated;
         _queueListener.SignedUploadQueueUpdated += OnSignedUploadQueueListenerUpdated;
         _queueListener.PdfSignerQueueUpdated += OnPdfSignerQueueListenerUpdated;
+        _queueListener.DigitalSignHoldQueueUpdated += OnDigitalSignHoldQueueListenerUpdated;
         _queueListener.ListenerError += OnQueueListenerError;
         _useRealtimeListener = settings.AutoWorker.UseRealtimeListener;
         _partyDetailsService = new PartyDetailsService(settings.Firebase);
@@ -128,6 +130,7 @@ public partial class MainWindow : Window
 
         JobsGrid.ItemsSource = _jobs;
         SignerJobsGrid.ItemsSource = _pdfSignerJobs;
+        DigitalHoldJobsGrid.ItemsSource = _digitalHoldJobs;
         SignedJobsGrid.ItemsSource = _signedUploadJobs;
         ActivityLogList.ItemsSource = _activityLog;
         LoadChromeProfilePicker(settings);
@@ -1223,6 +1226,11 @@ public partial class MainWindow : Window
         }, DispatcherPriority.Background);
     }
 
+    private void OnDigitalSignHoldQueueListenerUpdated(IReadOnlyList<SiteCalibrationRecord> records)
+    {
+        _ = Dispatcher.InvokeAsync(() => ApplyDigitalHoldRecords(records), DispatcherPriority.Background);
+    }
+
     private async Task KickAutoWorkerAfterQueueChangeAsync()
     {
         if (!_autoWorkerEnabled || _session is null || _remotePaused)
@@ -1565,7 +1573,7 @@ public partial class MainWindow : Window
                     AutoWorkerEnabled = _autoWorkerEnabled,
                     RemotePaused = _remotePaused || _yieldedToRcEngine,
                     DocaSessionState = _autoWorkerPausedForDoca ? "login_required" : "logged_in",
-                    QueueTotal = _jobs.Count + _pdfSignerJobs.Count + _signedUploadJobs.Count,
+                    QueueTotal = _jobs.Count + _pdfSignerJobs.Count + _digitalHoldJobs.Count + _signedUploadJobs.Count,
                     QueueEligible = eligible,
                     QueueSubmitted = submitted,
                     JobsCompletedSession = _telemetry.JobsCompletedSession,
@@ -2293,6 +2301,11 @@ public partial class MainWindow : Window
             item.RetryBadge = _jobRetries.BadgeFor(item.Id);
         }
 
+        foreach (var item in _digitalHoldJobs)
+        {
+            item.RetryBadge = _jobRetries.BadgeFor(item.Id);
+        }
+
         foreach (var item in _signedUploadJobs)
         {
             item.RetryBadge = _jobRetries.BadgeFor(item.Id);
@@ -2564,6 +2577,36 @@ public partial class MainWindow : Window
 
         SetSelectedQueueItem(item ?? JobsGrid.SelectedItem as CertificationQueueItem
             ?? SignerJobsGrid.SelectedItem as CertificationQueueItem);
+        UpdateProcessSubmittedButtonVisibility();
+        await ShowSelectedJobDocumentAsync(_selectedQueueItem);
+    }
+
+    private async void DigitalHoldJobsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingQueueSelection)
+        {
+            return;
+        }
+
+        var item = DigitalHoldJobsGrid.SelectedItem as CertificationQueueItem;
+        if (item is not null)
+        {
+            _syncingQueueSelection = true;
+            try
+            {
+                JobsGrid.SelectedItem = null;
+                SignerJobsGrid.SelectedItem = null;
+                SignedJobsGrid.SelectedItem = null;
+            }
+            finally
+            {
+                _syncingQueueSelection = false;
+            }
+        }
+
+        SetSelectedQueueItem(item ?? JobsGrid.SelectedItem as CertificationQueueItem
+            ?? SignerJobsGrid.SelectedItem as CertificationQueueItem
+            ?? SignedJobsGrid.SelectedItem as CertificationQueueItem);
         UpdateProcessSubmittedButtonVisibility();
         await ShowSelectedJobDocumentAsync(_selectedQueueItem);
     }
@@ -3503,11 +3546,11 @@ public partial class MainWindow : Window
             PdfStampOutcome.Uploaded => new JobPipelineResult(
                 true,
                 false,
-                $"Stamped and uploaded signed PDF for {cert}."),
+                $"Image-stamped {cert}. Waiting for digital sign."),
             PdfStampOutcome.SkippedAlreadySigned => new JobPipelineResult(
                 true,
                 false,
-                $"{cert} already has a signed PDF — skipped stamp."),
+                $"{cert} already has an image or signed PDF — skipped stamp."),
             PdfStampOutcome.SkippedNotPdfSigner => new JobPipelineResult(
                 true,
                 false,
@@ -4301,6 +4344,7 @@ public partial class MainWindow : Window
         var token = await GetFreshIdTokenAsync().ConfigureAwait(false);
         var generate = await _firestoreService.GetPendingCertificationQueueAsync(token).ConfigureAwait(false);
         IReadOnlyList<SiteCalibrationRecord> signer = [];
+        IReadOnlyList<SiteCalibrationRecord> hold = [];
         IReadOnlyList<SiteCalibrationRecord> signed;
         try
         {
@@ -4309,6 +4353,15 @@ public partial class MainWindow : Window
         catch
         {
             signer = [];
+        }
+
+        try
+        {
+            hold = await _firestoreService.GetPendingDigitalSignHoldQueueAsync(token).ConfigureAwait(false);
+        }
+        catch
+        {
+            hold = [];
         }
 
         try
@@ -4324,8 +4377,9 @@ public partial class MainWindow : Window
         {
             ApplyQueueRecords(
                 generate,
-                $"Loaded {generate.Count} fill & certify · {signer.Count} PDF signer · {signed.Count} signed upload.");
+                $"Loaded {generate.Count} fill & certify · {signer.Count} image stamp · {hold.Count} digital hold · {signed.Count} signed upload.");
             ApplyPdfSignerRecords(signer);
+            ApplyDigitalHoldRecords(hold);
             ApplySignedUploadRecords(signed);
         });
     }
@@ -4389,6 +4443,24 @@ public partial class MainWindow : Window
 
         var previousId = _selectedQueueItem?.Id;
         SyncQueueItems(_pdfSignerJobs, records);
+        RestoreSelection(previousId);
+        UpdateQueueSummary();
+        UpdateEmptyState();
+        UpdateProcessSubmittedButtonVisibility();
+        _ = ShowSelectedJobDocumentAsync(_selectedQueueItem);
+        UpdateAutoWorkerStatusText();
+    }
+
+    private void ApplyDigitalHoldRecords(IReadOnlyList<SiteCalibrationRecord> records)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.InvokeAsync(() => ApplyDigitalHoldRecords(records));
+            return;
+        }
+
+        var previousId = _selectedQueueItem?.Id;
+        SyncQueueItems(_digitalHoldJobs, records);
         RestoreSelection(previousId);
         UpdateQueueSummary();
         UpdateEmptyState();
@@ -4574,18 +4646,29 @@ public partial class MainWindow : Window
                 ? "On · submitted · fill → certify → unsigned PDF"
                 : "On · empty · next ON queue in order";
 
-        SignerQueueTitleText.Text = $"2 · PDF signer ({_pdfSignerJobs.Count})";
+        SignerQueueTitleText.Text = $"2 · Image stamp ({_pdfSignerJobs.Count})";
         SignerQueueHintText.Text = !_processSignerQueue
             ? "Off — listed only, not processed"
             : _pdfSignerJobs.Count > 0
                 ? "On · auto-stamp bursts between eMAAP jobs"
-                : "On · pdf_signer RCs · seq >2304 · no signed PDF";
+                : "On · seq >2304 · no image stamp yet";
         var signerEmpty = _pdfSignerJobs.Count == 0;
         SignerJobsGrid.Visibility = signerEmpty ? Visibility.Collapsed : Visibility.Visible;
         SignerEmptyText.Visibility = signerEmpty ? Visibility.Visible : Visibility.Collapsed;
         SignerEmptyText.Text = _session is null
-            ? "Sign in to load PDF signer jobs."
-            : "None. Certified seq >2304, unsigned, pdf_signer RCs.";
+            ? "Sign in to load image stamp jobs."
+            : "None. Certified seq >2304, waiting for image stamp.";
+
+        DigitalHoldQueueTitleText.Text = $"3 · Digital sign hold ({_digitalHoldJobs.Count})";
+        DigitalHoldQueueHintText.Text = _digitalHoldJobs.Count > 0
+            ? "List only · waiting for central digital sign"
+            : "Image stamped · no digital sign yet";
+        var holdEmpty = _digitalHoldJobs.Count == 0;
+        DigitalHoldJobsGrid.Visibility = holdEmpty ? Visibility.Collapsed : Visibility.Visible;
+        DigitalHoldEmptyText.Visibility = holdEmpty ? Visibility.Visible : Visibility.Collapsed;
+        DigitalHoldEmptyText.Text = _session is null
+            ? "Sign in to load digital-sign hold jobs."
+            : "None. Image-stamped certificates wait here until digital sign.";
 
         var signedEmpty = _signedUploadJobs.Count == 0;
         SignedJobsGrid.Visibility = signedEmpty ? Visibility.Collapsed : Visibility.Visible;
@@ -4595,7 +4678,7 @@ public partial class MainWindow : Window
             : _processSignedUploadQueue
                 ? "None waiting."
                 : "Empty. Switch is off — skipped.";
-        SignedQueueTitleText.Text = $"3 · Signed PDF → eMAAP ({_signedUploadJobs.Count})";
+        SignedQueueTitleText.Text = $"4 · Signed PDF → eMAAP ({_signedUploadJobs.Count})";
         SignedQueueHintText.Text = !_processSignedUploadQueue
             ? "Off — skipped even if jobs wait"
             : _signedUploadJobs.Count > 0

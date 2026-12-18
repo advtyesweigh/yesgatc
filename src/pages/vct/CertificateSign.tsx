@@ -72,7 +72,7 @@ export const CertificateSign: React.FC = () => {
   const basePath = useRoleBasePath();
   const { user } = useAuth();
   const { rcUid, isRcAdmin, isVerifier } = useRcScope();
-  const { manualUpload, pdfSigner } = useRcSignerProfile(rcUid);
+  const { manualUpload } = useRcSignerProfile(rcUid);
   const isPhone = isPhoneShareDevice();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -275,16 +275,12 @@ export const CertificateSign: React.FC = () => {
           </li>
           <li className={step > 2 ? 'is-done' : step === 2 ? 'is-current' : ''}>
             <span>2</span>
-            <em>{pdfSigner ? 'eMAAP PDF signer' : isPhone ? 'Print' : 'Sign with DSC'}</em>
+            <em>Image stamp, then digital sign</em>
           </li>
           <li className={step >= 3 ? 'is-done' : ''}>
             <span>3</span>
             <em>
-              {pdfSigner
-                ? 'eMAAP sign and upload'
-                : isPhone
-                  ? 'Upload'
-                  : 'Upload signed PDF'}
+              eMAAP upload after digital sign
             </em>
           </li>
         </ol>
@@ -305,7 +301,7 @@ export const CertificateSign: React.FC = () => {
               <p className="wl-cert-sign-muted">
                 {isPhone
                   ? 'Share to Epson Wi‑Fi printer or any installed app.'
-                  : 'Save the PDF, then sign with your DSC token.'}
+                  : 'Unsigned eMAAP PDF. Image stamp and digital sign happen after this.'}
               </p>
             )}
             <button
@@ -333,16 +329,10 @@ export const CertificateSign: React.FC = () => {
                   : ''}
                 {user?.username ? ` · ${user.username}` : ''}
               </p>
-            ) : pdfSigner ? (
-              <p className="wl-cert-sign-muted">
-                This centre is an eMAAP PDF signer. EmaapEngine stamps the officer signature and
-                uploads the signed PDF on Certificates Issued. Manual file upload is off.
-              </p>
             ) : (
               <p className="wl-cert-sign-muted">
-                {isPhone
-                  ? 'Share the PDF to your Epson printer app. DSC signing is on computer.'
-                  : 'Open the downloaded PDF in Adobe Reader or your DSC utility. Sign with Class 3 DSC token, save, then upload in step 3.'}
+                Certificate Worker stamps the officer signature. The central digital sign runs
+                after that. Manual file upload is off.
               </p>
             )}
             {signed && pdfUrl ? (
@@ -358,18 +348,13 @@ export const CertificateSign: React.FC = () => {
               <CloudUpload size={18} aria-hidden />
               <h2>Upload Signed Certificate</h2>
               <strong>
-                {signed ? 'Completed' : canUpload ? 'Pending' : pdfSigner ? 'EmaapEngine' : 'RC only'}
+                {signed ? 'Completed' : 'Waiting'}
               </strong>
             </header>
             {signed ? (
               <p className="wl-cert-sign-muted">
                 {record.signedCertificatePdfName || 'Signed PDF'} kept in Firebase. Lists and
                 downloads show it after the worker uploads it on eMAAP Issued.
-              </p>
-            ) : pdfSigner ? (
-              <p className="wl-cert-sign-muted">
-                Keep EmaapEngine signed in to eMAAP. It will sign and upload{' '}
-                {record.certificateNumber?.trim() || 'this certificate'} and clear No signed PDF.
               </p>
             ) : canUpload ? (
               <>
@@ -420,7 +405,8 @@ export const CertificateSign: React.FC = () => {
               </>
             ) : (
               <p className="wl-cert-sign-muted">
-                RC Admin downloads, signs with DSC, then uploads the signed PDF.
+                Certificate Worker stamps the officer signature, then the file waits for the
+                central digital sign before eMAAP upload.
               </p>
             )}
           </article>
@@ -472,13 +458,11 @@ export const CertificateSign: React.FC = () => {
                 <span>{downloadedAt ? formatStamp(downloadedAt) : 'Waiting'}</span>
               </li>
               <li className={signed ? 'is-done' : downloaded ? 'is-current' : ''}>
-                <strong>DSC applied</strong>
+                <strong>Image stamp and digital sign</strong>
                 <span>
                   {signed
                     ? formatStamp(record.signedCertificateUploadedAt)
-                    : pdfSigner
-                      ? 'EmaapEngine PDF signer'
-                      : 'Sign the downloaded PDF'}
+                    : 'Waiting for Certificate Worker and central digital sign'}
                 </span>
               </li>
               <li className={signed ? 'is-done' : ''}>

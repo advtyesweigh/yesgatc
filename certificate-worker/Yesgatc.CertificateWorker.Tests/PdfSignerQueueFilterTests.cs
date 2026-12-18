@@ -17,6 +17,7 @@ public sealed class PdfSignerQueueFilterTests
             Make("ok", "knr", "2305"),
             Make("other-rc", "iwp", "3707"),
             Make("signed", "ktm", "3708", signed: true),
+            Make("image", "knr", "3710", imageSigned: true),
             Make("voided", "knr", "3709", voidedAt: "2026-08-24T00:00:00Z"),
         };
 
@@ -70,6 +71,7 @@ public sealed class PdfSignerQueueFilterTests
         string rcId,
         string seq,
         bool signed = false,
+        bool imageSigned = false,
         string? voidedAt = null) =>
         new()
         {
@@ -78,6 +80,7 @@ public sealed class PdfSignerQueueFilterTests
             Status = "certified",
             SerialNumber = "SN" + id,
             CertificateNumber = $"IND/GATC/KL/26/04/26/{seq}",
+            ImageSignedCertificatePdfUrl = imageSigned ? "https://example/image.pdf" : null,
             SignedCertificatePdfUrl = signed ? "https://example/signed.pdf" : null,
             CertificateVoidedAt = voidedAt,
         };

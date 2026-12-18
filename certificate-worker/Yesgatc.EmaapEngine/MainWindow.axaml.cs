@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private readonly List<SiteCalibrationRecord> _jobs = [];
     private readonly List<SiteCalibrationRecord> _generateJobs = [];
     private readonly List<SiteCalibrationRecord> _signerJobs = [];
+    private readonly List<SiteCalibrationRecord> _holdJobs = [];
     private readonly List<SiteCalibrationRecord> _signedJobs = [];
     private readonly FirebaseAuthService _auth;
     private readonly FirestoreService _firestore;
@@ -43,6 +44,7 @@ public partial class MainWindow : Window
         _listener.ResolveIdToken = () => GetFreshIdTokenAsync();
         _listener.QueueUpdated += records => Dispatcher.UIThread.Post(() => OnGenerateQueueUpdated(records));
         _listener.PdfSignerQueueUpdated += records => Dispatcher.UIThread.Post(() => OnSignerQueueUpdated(records));
+        _listener.DigitalSignHoldQueueUpdated += records => Dispatcher.UIThread.Post(() => OnHoldQueueUpdated(records));
         _listener.SignedUploadQueueUpdated += records => Dispatcher.UIThread.Post(() => OnSignedQueueUpdated(records));
         _listener.ListenerError += message => Dispatcher.UIThread.Post(() => SetStatus(message));
         _party = new PartyDetailsService(settings.Firebase);
@@ -148,6 +150,13 @@ public partial class MainWindow : Window
         KickCycle();
     }
 
+    private void OnHoldQueueUpdated(IReadOnlyList<SiteCalibrationRecord> records)
+    {
+        _holdJobs.Clear();
+        _holdJobs.AddRange(records.Where(item => item.IsEligibleForDigitalSignHold));
+        RebuildJobList();
+    }
+
     private void OnSignedQueueUpdated(IReadOnlyList<SiteCalibrationRecord> records)
     {
         _signedJobs.Clear();
@@ -178,11 +187,14 @@ public partial class MainWindow : Window
         var token = await GetFreshIdTokenAsync();
         var generate = await _firestore.GetPendingCertificationQueueAsync(token);
         var signer = await _firestore.GetPendingPdfSignerQueueAsync(token);
+        var hold = await _firestore.GetPendingDigitalSignHoldQueueAsync(token);
         var signed = await _firestore.GetPendingSignedPdfUploadQueueAsync(token);
         _generateJobs.Clear();
         _generateJobs.AddRange(generate.Where(item => item.IsEligibleForWorkerQueue));
         _signerJobs.Clear();
         _signerJobs.AddRange(signer.Where(item => item.IsEligibleForPdfSignerQueue));
+        _holdJobs.Clear();
+        _holdJobs.AddRange(hold.Where(item => item.IsEligibleForDigitalSignHold));
         _signedJobs.Clear();
         _signedJobs.AddRange(signed.Where(item => item.IsEligibleForSignedPdfUpload));
         RebuildJobList();
@@ -205,6 +217,7 @@ public partial class MainWindow : Window
 
         Add(_generateJobs);
         Add(_signerJobs);
+        Add(_holdJobs);
         Add(_signedJobs);
         _jobLines.Clear();
         foreach (var job in _jobs)
@@ -213,8 +226,8 @@ public partial class MainWindow : Window
         }
 
         QueueHintText.Text = _jobs.Count == 0
-            ? "No fill, PDF signer, or signed-upload jobs for this RC."
-            : $"{_jobs.Count} job(s) · fill {_generateJobs.Count} · sign {_signerJobs.Count} · eMAAP upload {_signedJobs.Count}.";
+            ? "No fill, image stamp, digital-sign hold, or signed-upload jobs for this RC."
+            : $"{_jobs.Count} job(s) · fill {_generateJobs.Count} · image {_signerJobs.Count} · hold {_holdJobs.Count} · eMAAP upload {_signedJobs.Count}.";
     }
 
     private async Task RunCycleAsync()
@@ -224,7 +237,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var queue = _jobs.Where(job => _retries.IsEligible(job.Id)).ToList();
+        var queue = _jobs.Where(job => _retries.IsEligible(job.Id) && !job.IsEligibleForDigitalSignHold).ToList();
         if (queue.Count == 0)
         {
             return;
@@ -336,6 +349,12 @@ public partial class MainWindow : Window
         }
 
         var token = await GetFreshIdTokenAsync();
+        if (job.IsEligibleForDigitalSignHold)
+        {
+            var cert = string.IsNullOrWhiteSpace(job.CertificateNumber) ? job.SerialNumber : job.CertificateNumber;
+            return (true, false, false, $"{cert} is waiting for central digital sign.");
+        }
+
         if (job.IsEligibleForSignedPdfUpload)
         {
             try
@@ -362,8 +381,8 @@ public partial class MainWindow : Window
             var cert = string.IsNullOrWhiteSpace(job.CertificateNumber) ? job.SerialNumber : job.CertificateNumber;
             return outcome switch
             {
-                PdfStampOutcome.Uploaded => (true, false, false, $"Stamped and uploaded signed PDF for {cert}."),
-                PdfStampOutcome.SkippedAlreadySigned => (true, false, false, $"{cert} already has a signed PDF."),
+                PdfStampOutcome.Uploaded => (true, false, false, $"Image-stamped {cert}. Waiting for digital sign."),
+                PdfStampOutcome.SkippedAlreadySigned => (true, false, false, $"{cert} already has an image or signed PDF."),
                 PdfStampOutcome.SkippedNotPdfSigner => (true, false, false, $"{cert} RC is not PDF signer."),
                 PdfStampOutcome.SkippedDead => (true, false, false, $"{cert} voided or superseded."),
                 PdfStampOutcome.MissingUnsignedPdf => (false, false, false, $"No unsigned PDF yet for {cert}."),

@@ -39,7 +39,7 @@ public sealed class EmaapSignerTypeParserTests
     [InlineData("", true)]
     [InlineData("manual_upload", true)]
     [InlineData("pdf_signer", false)]
-    [InlineData("auto_dsc", false)]
+    [InlineData("auto_dsc", true)]
     public void Promote_manual_or_unset_only(string? current, bool promote)
     {
         Assert.Equal(promote, RcCertificationMethods.ShouldPromoteToPdfSigner(current));
@@ -49,7 +49,7 @@ public sealed class EmaapSignerTypeParserTests
     public void Effective_pdf_signer_from_emaap_cache_unless_auto_dsc()
     {
         Assert.True(RcCertificationMethods.IsEffectivePdfSigner("manual_upload", "pdf_signer"));
-        Assert.False(RcCertificationMethods.IsEffectivePdfSigner("auto_dsc", "pdf_signer"));
+        Assert.True(RcCertificationMethods.IsEffectivePdfSigner("auto_dsc", "pdf_signer"));
         Assert.True(RcCertificationMethods.IsEffectivePdfSigner("pdf_signer", null));
     }
 }

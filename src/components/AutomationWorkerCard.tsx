@@ -369,11 +369,11 @@ export const AutomationWorkerCard: React.FC<AutomationWorkerCardProps> = ({ clas
     if (!record) return;
     const url = record.emaapCertificatePdfUrl?.trim() || '';
     const ok = await confirm({
-      title: 'Record eMAAP PDF as DSC-signed?',
+      title: 'Record eMAAP PDF as signed?',
       message: [
         `Serial ${record.serialNumber || '—'} · ${record.certificateNumber || '—'}`,
         'Only if that PDF is already digitally signed AND lists this serial.',
-        'This stops DSC Engine retrying “Field has been already signed”.',
+        'This records the signed file so eMAAP upload can continue.',
       ].join('\n'),
       messageFormat: 'preline',
       confirmLabel: 'Record signed PDF',
@@ -384,7 +384,7 @@ export const AutomationWorkerCard: React.FC<AutomationWorkerCardProps> = ({ clas
     setRepairLoading(true);
     try {
       await adoptEmaapPdfAsSignedCertificate(record.id, url);
-      setRepairMessage(`Signed PDF recorded for ${record.serialNumber}. DSC Engine should show Signed after Refresh.`);
+      setRepairMessage(`Signed PDF recorded for ${record.serialNumber}. Refresh to see Signed.`);
       await handleLookupSerial(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not record signed PDF.');

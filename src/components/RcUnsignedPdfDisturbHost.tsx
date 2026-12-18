@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, X } from 'lucide-react';
-import { useRcSignerProfile } from '../lib/useRcSignerProfile';
 import { useRcScope } from '../lib/roleScope';
 import {
   UNSIGNED_PDF_DISTURB_THRESHOLD,
@@ -17,11 +16,6 @@ import {
   resetUnsignedCertificateWarningSession,
 } from '../lib/playUnsignedCertificateWarningSound';
 
-function usePdfSignerFlag(): boolean {
-  const { rcUid } = useRcScope();
-  return useRcSignerProfile(rcUid).pdfSigner;
-}
-
 function qtyLabelFor(count: number): string {
   if (count <= 0) return '0 certificates';
   return count === 1 ? '1 certificate' : `${count.toLocaleString('en-IN')} certificates`;
@@ -34,7 +28,6 @@ type PopupProps = {
   audience: 'rc' | 'vct';
   /** Shown when opening/downloading a single not-signed certificate. */
   downloadWarn?: boolean;
-  pdfSigner?: boolean;
   onClose: () => void;
   onCancel?: () => void;
 };
@@ -45,7 +38,6 @@ function UnsignedPdfDisturbPopup({
   mock,
   audience,
   downloadWarn = false,
-  pdfSigner = false,
   onClose,
   onCancel,
 }: PopupProps) {
@@ -63,45 +55,21 @@ function UnsignedPdfDisturbPopup({
       : 'Action required: signed PDF pending';
 
   const body = downloadWarn ? (
-    pdfSigner ? (
-      <>
-        This certificate is marked <strong>Not signed</strong>. EmaapEngine will stamp and
-        upload it on eMAAP Issued. Manual DSC upload is off.
-      </>
-    ) : (
-      <>
-        This certificate is marked <strong>Not signed</strong>. You may download the unsigned PDF
-        now, then sign it with your Class 3 DSC and upload the signed file so it can be issued on
-        eMAAP. Leaving certificates unsigned may interrupt or delay new verifications.
-      </>
-    )
-  ) : audience === 'vct' ? (
-    pdfSigner ? (
-      <>
-        Your regional centre has <strong>{qtyLabel}</strong> with{' '}
-        <strong>No signed PDF</strong>. RC EmaapEngine stamps and uploads on eMAAP — ask the RC
-        admin to keep the engine signed in.
-      </>
-    ) : (
-      <>
-        Your regional centre has <strong>{qtyLabel}</strong> with{' '}
-        <strong>No signed PDF</strong>. Ask your RC admin to download, DSC-sign, and upload
-        these certificates for eMAAP. Clear the backlog to{' '}
-        {UNSIGNED_PDF_DISTURB_THRESHOLD} or fewer to stop this reminder on the next app launch.
-      </>
-    )
-  ) : pdfSigner ? (
     <>
-      Your centre has <strong>{qtyLabel}</strong> marked <strong>No signed PDF</strong>.
-      EmaapEngine will stamp the officer signature and Sign and Upload on eMAAP. Keep the engine
-      running — manual file upload is off.
+      This certificate is marked <strong>Not signed</strong>. Certificate Worker stamps the
+      officer signature, then the file waits for the central digital sign before eMAAP upload.
+    </>
+  ) : audience === 'vct' ? (
+    <>
+      Your regional centre has <strong>{qtyLabel}</strong> with{' '}
+      <strong>No signed PDF</strong>. Certificate Worker stamps the officer signature, then the
+      file waits for the central digital sign.
     </>
   ) : (
     <>
       Your centre has <strong>{qtyLabel}</strong> marked <strong>No signed PDF</strong>.
-      Download, sign with Class 3 DSC, and upload so eMAAP can issue them. With more than{' '}
-      {UNSIGNED_PDF_DISTURB_THRESHOLD} pending, this warning appears once per app launch for you
-      and your VCTs until the backlog is cleared.
+      Certificate Worker stamps the officer signature, then the file waits for the central
+      digital sign. Manual file upload is off.
     </>
   );
 
@@ -160,14 +128,12 @@ export function UnsignedCertificateDownloadWarn({
   onCancel: () => void;
 }) {
   const { isVct, isRcAdmin } = useRcScope();
-  const pdfSigner = usePdfSignerFlag();
   if (!open) return null;
   return (
     <UnsignedPdfDisturbPopup
       count={1}
       disturb
       downloadWarn
-      pdfSigner={pdfSigner}
       audience={isVct && !isRcAdmin ? 'vct' : 'rc'}
       onClose={onContinue}
       onCancel={onCancel}
@@ -178,7 +144,6 @@ export function UnsignedCertificateDownloadWarn({
 /** Layout host: once-per-launch popup when unsigned PDF backlog &gt; 10 (RC + VCT). */
 export function RcUnsignedPdfDisturbHost() {
   const { rcUid, isRcAdmin, isVct } = useRcScope();
-  const pdfSigner = usePdfSignerFlag();
   const [searchParams] = useSearchParams();
   const mock = searchParams.get('mockUnsignedDisturb') === '1';
   const eligible = isRcAdmin || isVct || mock;
@@ -213,7 +178,6 @@ export function RcUnsignedPdfDisturbHost() {
       disturb={effectiveDisturb}
       mock={mock}
       audience={isVct && !isRcAdmin ? 'vct' : 'rc'}
-      pdfSigner={pdfSigner}
       onClose={close}
     />
   );
@@ -228,7 +192,6 @@ type NewJobGateProps = {
 /** Blocks new verification once per launch until RC/VCT acknowledges when backlog &gt; 10. */
 export function RcUnsignedPdfNewJobGate({ open, onContinue, onCancel }: NewJobGateProps) {
   const { rcUid, isRcAdmin, isVct } = useRcScope();
-  const pdfSigner = usePdfSignerFlag();
   const eligible = isRcAdmin || isVct;
   const alreadyShown = hasUnsignedPdfDisturbShownThisLaunch();
   const { count, ready, disturb } = useRcUnsignedPdfCount(
@@ -249,7 +212,6 @@ export function RcUnsignedPdfNewJobGate({ open, onContinue, onCancel }: NewJobGa
       count={count}
       disturb
       audience={isVct && !isRcAdmin ? 'vct' : 'rc'}
-      pdfSigner={pdfSigner}
       onClose={() => {
         markUnsignedPdfDisturbShownThisLaunch();
         onContinue();

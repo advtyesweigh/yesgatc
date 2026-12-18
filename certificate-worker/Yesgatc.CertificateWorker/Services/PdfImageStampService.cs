@@ -50,7 +50,7 @@ internal sealed class PdfImageStampService
         var skip = Precheck(
             latest.IsVoided,
             latest.IsSuperseded,
-            alreadySigned: HasSignedPdf(latest),
+            alreadySigned: HasSignedPdf(latest) || HasImageSignedPdf(latest),
             isPdfSignerRc: await IsPdfSignerRcAsync(latest.RcId, idToken, cancellationToken));
         if (skip is not null)
         {
@@ -69,7 +69,7 @@ internal sealed class PdfImageStampService
         }
 
         var again = await LoadLatestAsync(latest, idToken, cancellationToken);
-        if (HasSignedPdf(again))
+        if (HasSignedPdf(again) || HasImageSignedPdf(again))
         {
             return PdfStampOutcome.SkippedAlreadySigned;
         }
@@ -79,7 +79,7 @@ internal sealed class PdfImageStampService
         await File.WriteAllBytesAsync(Path.Combine(localDir, localName), stamped, cancellationToken);
 
         var storagePath =
-            $"siteCalibrations/{again.Id}/signed-certificate/{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.pdf";
+            $"siteCalibrations/{again.Id}/image-signed-certificate/{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.pdf";
         var upload = await _storage.UploadPdfBytesAsync(
             storagePath,
             stamped,
@@ -93,13 +93,13 @@ internal sealed class PdfImageStampService
             again.Id,
             new Dictionary<string, string>
             {
-                ["signedCertificatePdfUrl"] = upload.DownloadUrl,
-                ["signedCertificatePdfPath"] = upload.StoragePath,
-                ["signedCertificatePdfName"] = upload.FileName,
-                ["signedCertificatePdfContentType"] = "application/pdf",
-                ["signedCertificateUploadedAt"] = uploadedAt,
-                ["signedCertificateUploadedByUid"] = uploadedByUid,
-                ["emaapSignedPdfUploadedAt"] = "",
+                ["imageSignedCertificatePdfUrl"] = upload.DownloadUrl,
+                ["imageSignedCertificatePdfPath"] = upload.StoragePath,
+                ["imageSignedCertificatePdfName"] = upload.FileName,
+                ["imageSignedCertificatePdfContentType"] = "application/pdf",
+                ["imageSignedCertificateUploadedAt"] = uploadedAt,
+                ["imageSignedCertificateUploadedByUid"] = uploadedByUid,
+                ["signedCertificatePdfUrl"] = "",
                 ["updatedAt"] = uploadedAt,
             },
             idToken,
@@ -155,6 +155,8 @@ internal sealed class PdfImageStampService
                 job.CertificateNumber ?? ""),
             CertificatePdfUrl = FirestoreFieldReader.ReadString(fields, "certificatePdfUrl"),
             CertificatePdfPath = FirestoreFieldReader.ReadString(fields, "certificatePdfPath"),
+            ImageSignedCertificatePdfUrl = FirestoreFieldReader.ReadString(fields, "imageSignedCertificatePdfUrl"),
+            ImageSignedCertificatePdfPath = FirestoreFieldReader.ReadString(fields, "imageSignedCertificatePdfPath"),
             SignedCertificatePdfUrl = FirestoreFieldReader.ReadString(fields, "signedCertificatePdfUrl"),
             SignedCertificatePdfPath = FirestoreFieldReader.ReadString(fields, "signedCertificatePdfPath"),
             CertificateVoidedAt = FirestoreFieldReader.ReadString(fields, "certificateVoidedAt"),
@@ -180,8 +182,10 @@ internal sealed class PdfImageStampService
     }
 
     private static bool HasSignedPdf(SiteCalibrationRecord job) =>
-        !string.IsNullOrWhiteSpace(job.SignedCertificatePdfUrl)
-        || !string.IsNullOrWhiteSpace(job.SignedCertificatePdfPath);
+        job.HasFinalSignedPdf;
+
+    private static bool HasImageSignedPdf(SiteCalibrationRecord job) =>
+        job.HasImageSignedPdf;
 
     private static string FirstNonEmpty(string? a, string b) =>
         !string.IsNullOrWhiteSpace(a) ? a.Trim() : b;
@@ -235,11 +239,13 @@ internal sealed class PdfImageStampService
         CancellationToken cancellationToken = default)
     {
         byte[] bytes;
-        if (preferSigned
-            && (!string.IsNullOrWhiteSpace(job.SignedCertificatePdfUrl)
-                || !string.IsNullOrWhiteSpace(job.SignedCertificatePdfPath)))
+        if (preferSigned && job.HasFinalSignedPdf)
         {
             bytes = await DownloadSignedPdfAsync(job, idToken, cancellationToken);
+        }
+        else if (preferSigned && job.HasImageSignedPdf)
+        {
+            bytes = await DownloadImageSignedPdfAsync(job, idToken, cancellationToken);
         }
         else
         {
@@ -393,6 +399,34 @@ internal sealed class PdfImageStampService
 
         throw new InvalidOperationException(
             $"No unsigned PDF for {job.CertificateNumber}. Wait for eMAAP PDF sync.");
+    }
+
+    private async Task<byte[]> DownloadImageSignedPdfAsync(
+        SiteCalibrationRecord job,
+        string idToken,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(job.ImageSignedCertificatePdfPath))
+        {
+            try
+            {
+                return await _storage.DownloadFileAsync(job.ImageSignedCertificatePdfPath, idToken, cancellationToken);
+            }
+            catch
+            {
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(job.ImageSignedCertificatePdfUrl))
+        {
+            var fromUrl = await TryDownloadUrlAsync(job.ImageSignedCertificatePdfUrl, idToken, cancellationToken);
+            if (fromUrl is not null)
+            {
+                return fromUrl;
+            }
+        }
+
+        return await DownloadUnsignedPdfAsync(job, idToken, cancellationToken);
     }
 
     private async Task<byte[]> DownloadSignedPdfAsync(

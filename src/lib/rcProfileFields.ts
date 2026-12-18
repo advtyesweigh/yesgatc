@@ -542,7 +542,7 @@ export function buildRcFirestoreFields(
     standardWeightsCertNumber: values.standardWeightsCertNumber.trim(),
     standardWeightsCertDate: values.standardWeightsCertDate,
     standardWeightsCertExpiry: expiry,
-    certificationMethod: values.certificationMethod,
+    certificationMethod: 'pdf_signer',
     pdfSignerSignScale: values.pdfSignerSignScale,
     pdfSignerSignX: values.pdfSignerSignX,
     pdfSignerSignY: values.pdfSignerSignY,

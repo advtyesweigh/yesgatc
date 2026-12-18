@@ -1,7 +1,8 @@
 /**
  * Composite indexes skip a document when an indexed field was never written.
  * Signer queue: certified sequence > 2304 with no signed PDF must store
- * signedCertificatePdfUrl as "". Upload queue: a signed PDF that is not yet
+ * signedCertificatePdfUrl as "". Image stamp also needs
+ * imageSignedCertificatePdfUrl as "". Upload queue: a signed PDF that is not yet
  * on eMAAP must store emaapSignedPdfUploadedAt as "".
  *
  * Dry run (default):
@@ -87,6 +88,7 @@ async function loadRows(token) {
           { fieldPath: 'certificateNumber' },
           { fieldPath: 'certificateSequence' },
           { fieldPath: 'signedCertificatePdfUrl' },
+          { fieldPath: 'imageSignedCertificatePdfUrl' },
           { fieldPath: 'emaapSignedPdfUploadedAt' },
         ],
       },
@@ -125,6 +127,9 @@ function planWrites(documents) {
       if (needsEmptyString(fields, 'signedCertificatePdfUrl')) {
         patch.signedCertificatePdfUrl = { stringValue: '' };
         signer += 1;
+      }
+      if (needsEmptyString(fields, 'imageSignedCertificatePdfUrl')) {
+        patch.imageSignedCertificatePdfUrl = { stringValue: '' };
       }
     } else if (needsEmptyString(fields, 'emaapSignedPdfUploadedAt')) {
       patch.emaapSignedPdfUploadedAt = { stringValue: '' };

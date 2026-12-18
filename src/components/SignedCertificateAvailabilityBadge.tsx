@@ -27,7 +27,7 @@ export const SignedCertificateAvailabilityBadge: React.FC<
       }${className ? ` ${className}` : ''}`}
       title={
         availability === 'available'
-          ? 'DSC-signed PDF is uploaded on eMAAP Certificates Issued.'
+          ? 'Digitally signed PDF is uploaded on eMAAP Certificates Issued.'
           : availability === 'missing'
             ? 'Signed PDF is not on eMAAP yet. File may still be in Firebase.'
             : 'Certificate is signed.'

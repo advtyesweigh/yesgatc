@@ -3,7 +3,7 @@ using Yesgatc.CertificateWorker.Models;
 namespace Yesgatc.CertificateWorker.Services;
 
 /// <summary>
-/// Certified jobs for Super Admin “PDF signer” RCs, seq &gt; 2304, not yet signed.
+/// Certified jobs for image-stamp RCs, seq &gt; 2304, not yet image-stamped.
 /// </summary>
 internal static class PdfSignerQueueFilter
 {

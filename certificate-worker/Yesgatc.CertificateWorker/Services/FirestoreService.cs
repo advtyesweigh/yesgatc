@@ -71,6 +71,17 @@ public sealed class FirestoreService
         return PdfSignerQueueFilter.Apply(pending, signerRcIds, QueueRcIdFilter);
     }
 
+    public async Task<IReadOnlyList<SiteCalibrationRecord>> GetPendingDigitalSignHoldQueueAsync(
+        string idToken,
+        CancellationToken cancellationToken = default)
+    {
+        var pending = await QueryQueueAsync(
+            SiteCalibrationQueue.PdfSigner(QueueRcIdFilter),
+            idToken,
+            cancellationToken);
+        return DigitalSignHoldQueueFilter.Apply(pending, QueueRcIdFilter);
+    }
+
     public async Task MarkEmaapSignedPdfUploadedAsync(
         SiteCalibrationRecord job,
         string idToken,
@@ -458,6 +469,11 @@ public sealed class FirestoreService
         if (string.IsNullOrWhiteSpace(verification?.SignedCertificatePdfUrl))
         {
             fields["signedCertificatePdfUrl"] = "";
+        }
+
+        if (string.IsNullOrWhiteSpace(verification?.ImageSignedCertificatePdfUrl))
+        {
+            fields["imageSignedCertificatePdfUrl"] = "";
         }
 
         var documents = new FirestoreDocumentClient(_settings);
@@ -1061,6 +1077,8 @@ public sealed class FirestoreService
             CertificatePdfUrl = FirestoreFieldReader.ReadString(fields, "certificatePdfUrl"),
             CertificatePdfPath = FirestoreFieldReader.ReadString(fields, "certificatePdfPath"),
             CertificateNumber = FirestoreFieldReader.ReadString(fields, "certificateNumber"),
+            ImageSignedCertificatePdfUrl = FirestoreFieldReader.ReadString(fields, "imageSignedCertificatePdfUrl"),
+            ImageSignedCertificatePdfPath = FirestoreFieldReader.ReadString(fields, "imageSignedCertificatePdfPath"),
             SignedCertificatePdfUrl = FirestoreFieldReader.ReadString(fields, "signedCertificatePdfUrl"),
             SignedCertificatePdfPath = FirestoreFieldReader.ReadString(fields, "signedCertificatePdfPath"),
             EmaapSignedPdfUploadedAt = FirestoreFieldReader.ReadString(fields, "emaapSignedPdfUploadedAt"),

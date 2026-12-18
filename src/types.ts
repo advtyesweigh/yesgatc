@@ -650,14 +650,21 @@ export interface SiteCalibration {
   certificatePdfPath?: string;
   certificatePdfName?: string;
   certificatePdfContentType?: string;
-  /** RC-uploaded DSC-signed certificate PDF. */
+  /** Image-stamped certificate PDF, waiting for central digital sign. */
+  imageSignedCertificatePdfUrl?: string;
+  imageSignedCertificatePdfPath?: string;
+  imageSignedCertificatePdfName?: string;
+  imageSignedCertificatePdfContentType?: string;
+  imageSignedCertificateUploadedAt?: string;
+  imageSignedCertificateUploadedByUid?: string;
+  /** Digitally signed certificate PDF. */
   signedCertificatePdfUrl?: string;
   signedCertificatePdfPath?: string;
   signedCertificatePdfName?: string;
   signedCertificatePdfContentType?: string;
   signedCertificateUploadedAt?: string;
   signedCertificateUploadedByUid?: string;
-  /** Worker uploaded the DSC-signed PDF on eMAAP Certificates Issued. */
+  /** Worker uploaded the digitally signed PDF on eMAAP Certificates Issued. */
   emaapSignedPdfUploadedAt?: string;
   /** Worker matched an eMAAP issued row but PDF sync is not finished — resume download-only. */
   emaapIssuedCertificateNumber?: string;

@@ -13,12 +13,12 @@ export const RC_CERTIFICATION_METHOD_OPTIONS: ReadonlyArray<{
   { id: 'manual_upload', label: 'Manual upload' },
 ];
 
-/** Super Admin RC form. Manual upload is leftover data only — not selectable. */
+/** Super Admin RC form. Image stamp is the only live method. */
 export const RC_CERTIFICATION_METHOD_EDIT_OPTIONS = RC_CERTIFICATION_METHOD_OPTIONS.filter(
-  option => option.id !== 'manual_upload',
+  option => option.id === 'pdf_signer',
 );
 
-export const DEFAULT_RC_CERTIFICATION_METHOD: RcCertificationMethod = 'auto_dsc';
+export const DEFAULT_RC_CERTIFICATION_METHOD: RcCertificationMethod = 'pdf_signer';
 
 export function isRcCertificationMethod(value: unknown): value is RcCertificationMethod {
   return RC_CERTIFICATION_METHODS.includes(value as RcCertificationMethod);
@@ -27,16 +27,18 @@ export function isRcCertificationMethod(value: unknown): value is RcCertificatio
 export function rcCertificationMethodFromUser(
   doc: Pick<FirestoreUserDoc, 'certificationMethod'> | null | undefined,
 ): RcCertificationMethod {
-  return isRcCertificationMethod(doc?.certificationMethod)
-    ? doc.certificationMethod
-    : DEFAULT_RC_CERTIFICATION_METHOD;
+  if (doc?.certificationMethod === 'pdf_signer' || doc?.certificationMethod === 'manual_upload') {
+    return doc.certificationMethod;
+  }
+
+  return DEFAULT_RC_CERTIFICATION_METHOD;
 }
 
 export function rcCertificationMethodLabel(
   doc: Pick<FirestoreUserDoc, 'certificationMethod'> | null | undefined,
 ): string {
   const id = rcCertificationMethodFromUser(doc);
-  return RC_CERTIFICATION_METHOD_OPTIONS.find(option => option.id === id)?.label ?? 'Auto DSC engine';
+  return RC_CERTIFICATION_METHOD_OPTIONS.find(option => option.id === id)?.label ?? 'PDF signer';
 }
 
 /** Cash receipt only for Auto DSC / PDF signer — not Manual upload. */
@@ -60,13 +62,9 @@ export function canEditRcCertificationSettings(user: {
 }
 
 export function rcUsesPdfSigner(
-  doc: Pick<FirestoreUserDoc, 'certificationMethod' | 'emaapSignerType'> | null | undefined,
+  _doc?: Pick<FirestoreUserDoc, 'certificationMethod' | 'emaapSignerType'> | null | undefined,
 ): boolean {
-  if (rcCertificationMethodFromUser(doc) === 'auto_dsc') return false;
-  return (
-    doc?.certificationMethod === 'pdf_signer'
-    || doc?.emaapSignerType === 'pdf_signer'
-  );
+  return true;
 }
 
 export function rcUsesManualSignedUpload(

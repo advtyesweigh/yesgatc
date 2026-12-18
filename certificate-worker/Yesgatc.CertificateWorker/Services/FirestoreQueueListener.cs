@@ -44,6 +44,8 @@ public sealed class FirestoreQueueListener : IAsyncDisposable
 
     public event Action<IReadOnlyList<SiteCalibrationRecord>>? PdfSignerQueueUpdated;
 
+    public event Action<IReadOnlyList<SiteCalibrationRecord>>? DigitalSignHoldQueueUpdated;
+
     public event Action<string>? ListenerError;
 
     public bool IsRunning { get; private set; }
@@ -275,6 +277,7 @@ public sealed class FirestoreQueueListener : IAsyncDisposable
                 QueueUpdated?.Invoke(BuildGenerateQueue());
                 SignedUploadQueueUpdated?.Invoke(BuildSignedUploadQueue());
                 PdfSignerQueueUpdated?.Invoke(BuildPdfSignerQueue());
+                DigitalSignHoldQueueUpdated?.Invoke(BuildDigitalSignHoldQueue());
             }
             catch (OperationCanceledException)
             {
@@ -315,6 +318,14 @@ public sealed class FirestoreQueueListener : IAsyncDisposable
         lock (_gate)
         {
             return PdfSignerQueueFilter.Apply(_certified.Values, _pdfSignerRcIds, ScopeRcId);
+        }
+    }
+
+    private IReadOnlyList<SiteCalibrationRecord> BuildDigitalSignHoldQueue()
+    {
+        lock (_gate)
+        {
+            return DigitalSignHoldQueueFilter.Apply(_certified.Values, ScopeRcId);
         }
     }
 

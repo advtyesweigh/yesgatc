@@ -169,7 +169,7 @@ function buildRcRecords(
 function RcSignedPipelineSummary({ counts }: { counts: RcSignedPipelineCounts }) {
   if (counts.live <= 0) return null;
   const title =
-    `${counts.signed} of ${counts.live} live certs after 2304 have a DSC-signed PDF. ` +
+    `${counts.signed} of ${counts.live} live certs after 2304 have a digitally signed PDF. ` +
     `${counts.emaapUploaded} uploaded to eMAAP. ${counts.needSign} still need a signed PDF.`;
   return (
     <span className="rc-signed-pipeline" title={title}>
@@ -380,12 +380,6 @@ export const RCList: React.FC = () => {
     }
     if (mode === 'edit' && formValues.password.trim().length > 0 && formValues.password.trim().length < 6) {
       return 'New password must be at least 6 characters.';
-    }
-    if (formValues.certificationMethod === 'pdf_signer') {
-      const hasSign = Boolean(signerSign?.url) && !signerRemoved;
-      if (!hasSign) {
-        return 'PDF signer needs signature and name image (JPG or PNG).';
-      }
     }
     return null;
   };

@@ -47,11 +47,13 @@
 
                     <Grid Grid.Row="1">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" MinWidth="200"/>
+                            <ColumnDefinition Width="*" MinWidth="180"/>
                             <ColumnDefinition Width="4"/>
-                            <ColumnDefinition Width="*" MinWidth="200"/>
+                            <ColumnDefinition Width="*" MinWidth="180"/>
                             <ColumnDefinition Width="4"/>
-                            <ColumnDefinition Width="*" MinWidth="200"/>
+                            <ColumnDefinition Width="*" MinWidth="180"/>
+                            <ColumnDefinition Width="4"/>
+                            <ColumnDefinition Width="*" MinWidth="180"/>
                         </Grid.ColumnDefinitions>
 
                         <Grid Grid.Column="0">
@@ -162,13 +164,13 @@
                             <DockPanel Grid.Row="1" Margin="0,0,0,2">
                                 <TextBlock x:Name="SignerQueueTitleText"
                                            DockPanel.Dock="Left"
-                                           Text="2 · PDF signer (0)"
+                                           Text="2 · Image stamp (0)"
                                            Style="{StaticResource QueueSectionTitle}"/>
                                 <TextBlock x:Name="SignerQueueHintText"
                                            Margin="8,0,0,0"
                                            VerticalAlignment="Center"
                                            Style="{StaticResource QueueSectionHint}"
-                                           Text="pdf_signer RCs · certified · seq &gt;2304 · unsigned"/>
+                                           Text="certified · seq &gt;2304 · no image stamp"/>
                             </DockPanel>
                             <DataGrid x:Name="SignerJobsGrid"
                                       Grid.Row="2"
@@ -212,7 +214,7 @@
                                        VerticalAlignment="Top"
                                        FontSize="12"
                                        Foreground="{StaticResource TextMutedBrush}"
-                                       Text="No PDF signer jobs."
+                                       Text="No image stamp jobs."
                                        Visibility="Collapsed"/>
                         </Grid>
 
@@ -229,18 +231,92 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
+                            <TextBlock Text="Hold · list only"
+                                       FontSize="12"
+                                       Margin="0,0,0,2"
+                                       Foreground="{StaticResource TextMutedBrush}"/>
+                            <DockPanel Grid.Row="1" Margin="0,0,0,2">
+                                <TextBlock x:Name="DigitalHoldQueueTitleText"
+                                           DockPanel.Dock="Left"
+                                           Text="3 · Digital sign hold (0)"
+                                           Style="{StaticResource QueueSectionTitle}"/>
+                                <TextBlock x:Name="DigitalHoldQueueHintText"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource QueueSectionHint}"
+                                           Text="image stamped · waiting for central digital sign"/>
+                            </DockPanel>
+                            <DataGrid x:Name="DigitalHoldJobsGrid"
+                                      Grid.Row="2"
+                                      Style="{StaticResource QueueDenseDataGrid}"
+                                      SelectionChanged="DigitalHoldJobsGrid_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="RC"
+                                                        Binding="{Binding RcCenterName}"
+                                                        Width="0.8*"
+                                                        ElementStyle="{StaticResource DataGridCellText}"/>
+                                    <DataGridTextColumn Header="Type"
+                                                        Binding="{Binding TypeShort}"
+                                                        Width="44"
+                                                        ElementStyle="{StaticResource DataGridCellMuted}"/>
+                                    <DataGridTextColumn Header="Customer"
+                                                        Binding="{Binding CustomerName}"
+                                                        Width="1*"
+                                                        ElementStyle="{StaticResource DataGridCellText}"/>
+                                    <DataGridTextColumn Header="Serial"
+                                                        Binding="{Binding SerialNumber}"
+                                                        Width="0.7*"
+                                                        ElementStyle="{StaticResource DataGridCellMono}"/>
+                                    <DataGridTextColumn Header="Certificate"
+                                                        Binding="{Binding CertificateNumber}"
+                                                        Width="1.4*"
+                                                        ElementStyle="{StaticResource DataGridCellMono}"/>
+                                    <DataGridTextColumn Header="Next"
+                                                        Binding="{Binding NextStepLabel}"
+                                                        Width="1*"
+                                                        ElementStyle="{StaticResource DataGridCellMuted}"/>
+                                    <DataGridTextColumn Header="When"
+                                                        Binding="{Binding PipelineDateDisplay}"
+                                                        Width="0.8*"
+                                                        ElementStyle="{StaticResource DataGridCellMuted}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock x:Name="DigitalHoldEmptyText"
+                                       Grid.Row="2"
+                                       Margin="6,4,6,0"
+                                       HorizontalAlignment="Left"
+                                       VerticalAlignment="Top"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Text="No certificates waiting for digital sign."
+                                       Visibility="Collapsed"/>
+                        </Grid>
+
+                        <GridSplitter Grid.Column="5"
+                                      Width="4"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch"
+                                      Background="#22FFFFFF"
+                                      Cursor="SizeWE"/>
+
+                        <Grid Grid.Column="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
                             <CheckBox x:Name="ProcessSignedQueueSwitch"
                                       Content="Process queue"
                                       Style="{StaticResource QueueProcessSwitch}"
                                       HorizontalAlignment="Left"
                                       Margin="0,0,0,2"
-                                      ToolTip="On: auto-worker uploads signed PDFs (stamp, DSC, or manual). Interleaved with fill — does not wait for fill to empty. Needs Auto-run."
+                                      ToolTip="On: auto-worker uploads digitally signed PDFs. Image-stamped files wait in Digital sign hold. Needs Auto-run."
                                       Checked="ProcessQueueSwitch_Changed"
                                       Unchecked="ProcessQueueSwitch_Changed"/>
                             <DockPanel Grid.Row="1" Margin="0,0,0,2">
                                 <TextBlock x:Name="SignedQueueTitleText"
                                            DockPanel.Dock="Left"
-                                           Text="3 · Signed PDF → eMAAP (0)"
+                                           Text="4 · Signed PDF → eMAAP (0)"
                                            Style="{StaticResource QueueSectionTitle}"/>
                                 <TextBlock x:Name="SignedQueueHintText"
                                            Margin="8,0,0,0"
@@ -308,7 +384,7 @@
                                     Padding="8,3"
                                     FontSize="12"
                                     Visibility="Collapsed"
-                                    ToolTip="Stamp the RC officer signature at the DSC officer-sign position and upload the signed PDF to Firebase. Also saves a copy to Downloads."
+                                    ToolTip="Stamp the RC officer signature and store the image-stamped PDF. Digital sign happens later."
                                     Click="PdfSignerSignButton_Click"/>
                             <Button x:Name="PdfSignerDownloadButton"
                                     Content="Download"
